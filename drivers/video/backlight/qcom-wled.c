@@ -199,6 +199,7 @@ struct wled {
 	bool cabc_disabled;
 	int short_irq;
 	int ovp_irq;
+	bool ovp_irq_disabled;
 
 	struct wled_config cfg;
 	struct delayed_work ovp_work;
@@ -294,7 +295,12 @@ static void wled_ovp_work(struct work_struct *work)
 {
 	struct wled *wled = container_of(work,
 					 struct wled, ovp_work.work);
-	enable_irq(wled->ovp_irq);
+
+	/* enable exactly once per disable */
+	if (wled->ovp_irq_disabled) {
+		enable_irq(wled->ovp_irq);
+		wled->ovp_irq_disabled = false;
+	}
 }
 
 static int wled_module_enable(struct wled *wled, int val)
@@ -321,8 +327,11 @@ static int wled_module_enable(struct wled *wled, int val)
 			 */
 			schedule_delayed_work(&wled->ovp_work, HZ / 100);
 		} else {
-			if (!cancel_delayed_work_sync(&wled->ovp_work))
+			if (!cancel_delayed_work_sync(&wled->ovp_work) &&
+			    !wled->ovp_irq_disabled) {
 				disable_irq(wled->ovp_irq);
+				wled->ovp_irq_disabled = true;
+			}
 		}
 	}
 
@@ -1650,8 +1659,13 @@ static int wled_configure_ovp_irq(struct wled *wled,
 	if (rc < 0)
 		return rc;
 
-	/* Keep OVP irq disabled until module is enabled */
-	if (!(val & WLED3_CTRL_REG_MOD_EN_MASK))
+	/*
+	 * Keep OVP irq disabled until module is enabled. The bootloader may
+	 * have left the module on, in which case the IRQ starts enabled and
+	 * the first deferred enable must not enable it a second time.
+	 */
+	wled->ovp_irq_disabled = !(val & WLED3_CTRL_REG_MOD_EN_MASK);
+	if (wled->ovp_irq_disabled)
 		disable_irq(wled->ovp_irq);
 
 	return 0;
@@ -1764,7 +1778,8 @@ static void wled_remove(struct platform_device *pdev)
 	mutex_destroy(&wled->lock);
 	cancel_delayed_work_sync(&wled->ovp_work);
 	disable_irq(wled->short_irq);
-	disable_irq(wled->ovp_irq);
+	if (wled->ovp_irq > 0 && !wled->ovp_irq_disabled)
+		disable_irq(wled->ovp_irq);
 }
 
 static const struct of_device_id wled_match_table[] = {
