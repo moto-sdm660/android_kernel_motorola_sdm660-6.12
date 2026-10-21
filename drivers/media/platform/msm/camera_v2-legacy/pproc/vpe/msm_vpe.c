@@ -221,7 +221,7 @@ static unsigned long msm_vpe_queue_buffer_info(struct vpe_device *vpe_dev,
 	}
 
 	buff->map_info.table =
-		dma_buf_map_attachment(buff->map_info.attachment,
+		dma_buf_map_attachment_unlocked(buff->map_info.attachment,
 			DMA_BIDIRECTIONAL);
 	if (IS_ERR_OR_NULL(buff->map_info.table)) {
 		pr_err("DMA buf map attachment failed\n");
@@ -242,7 +242,7 @@ static unsigned long msm_vpe_queue_buffer_info(struct vpe_device *vpe_dev,
 	return buff->map_info.phy_addr;
 
 err_detachment:
-	dma_buf_unmap_attachment(buff->map_info.attachment,
+	dma_buf_unmap_attachment_unlocked(buff->map_info.attachment,
 		buff->map_info.table, DMA_BIDIRECTIONAL);
 err_detach:
 	dma_buf_detach(buff->map_info.dbuf, buff->map_info.attachment);
@@ -257,7 +257,7 @@ static void msm_vpe_dequeue_buffer_info(struct vpe_device *vpe_dev,
 	struct msm_vpe_buffer_map_list_t *buff)
 {
 	msm_unmap_dma_buf(buff->map_info.table, vpe_dev->domain_num, 0);
-	dma_buf_unmap_attachment(buff->map_info.attachment,
+	dma_buf_unmap_attachment_unlocked(buff->map_info.attachment,
 		buff->map_info.table, DMA_BIDIRECTIONAL);
 	dma_buf_detach(buff->map_info.dbuf, buff->map_info.attachment);
 	dma_buf_put(buff->map_info.dbuf);

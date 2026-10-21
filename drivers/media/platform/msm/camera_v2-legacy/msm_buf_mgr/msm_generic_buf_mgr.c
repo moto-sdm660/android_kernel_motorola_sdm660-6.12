@@ -18,7 +18,7 @@ static inline void *cam_dma_buf_vmap(struct dma_buf *buf)
 {
 	struct iosys_map map;
 
-	if (dma_buf_vmap(buf, &map))
+	if (dma_buf_vmap_unlocked(buf, &map))
 		return NULL;
 	return map.vaddr;
 }
@@ -27,7 +27,7 @@ static inline void cam_dma_buf_vunmap(struct dma_buf *buf, void *vaddr)
 {
 	struct iosys_map map = IOSYS_MAP_INIT_VADDR(vaddr);
 
-	dma_buf_vunmap(buf, &map);
+	dma_buf_vunmap_unlocked(buf, &map);
 }
 
 static struct msm_buf_mngr_device *msm_buf_mngr_dev;
