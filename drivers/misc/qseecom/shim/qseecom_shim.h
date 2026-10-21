@@ -24,7 +24,7 @@ static inline void *qseecom_shim_kmap(struct dma_buf *dmabuf)
 {
 	struct iosys_map map;
 
-	if (dma_buf_vmap(dmabuf, &map))
+	if (dma_buf_vmap_unlocked(dmabuf, &map))
 		return NULL;
 	return map.vaddr;
 }
@@ -33,7 +33,7 @@ static inline void qseecom_shim_kunmap(struct dma_buf *dmabuf, void *vaddr)
 {
 	struct iosys_map map = IOSYS_MAP_INIT_VADDR(vaddr);
 
-	dma_buf_vunmap(dmabuf, &map);
+	dma_buf_vunmap_unlocked(dmabuf, &map);
 }
 #define dma_buf_kmap(dmabuf, page)		qseecom_shim_kmap(dmabuf)
 #define dma_buf_kunmap(dmabuf, page, vaddr)	qseecom_shim_kunmap(dmabuf, vaddr)
