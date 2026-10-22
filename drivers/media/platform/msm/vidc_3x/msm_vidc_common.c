@@ -5507,3 +5507,14 @@ void msm_comm_restore_qcom_buf_flags(struct vb2_queue *q,
 			(V4L2_QCOM_BUF_DROP_FRAME |
 			 V4L2_QCOM_BUF_END_OF_SUBFRAME);
 }
+
+/*
+ * DROP_FRAME only goes from the driver to the client, but a client that
+ * queues a dequeued buffer again may hand it back, and vb2_qbuf() reads
+ * that bit as V4L2_BUF_FLAG_REQUEST_FD and fails with -EBADR on a queue
+ * without requests support. Drop it before queueing.
+ */
+void msm_comm_clear_qcom_buf_flags(struct v4l2_buffer *b)
+{
+	b->flags &= ~V4L2_QCOM_BUF_DROP_FRAME;
+}

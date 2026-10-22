@@ -1048,6 +1048,7 @@ int msm_vdec_qbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
 		return -EINVAL;
 	}
 
+	msm_comm_clear_qcom_buf_flags(b);
 	mutex_lock(&q->lock);
 	rc = vb2_qbuf(&q->vb2_bufq, NULL, b);
 	mutex_unlock(&q->lock);
