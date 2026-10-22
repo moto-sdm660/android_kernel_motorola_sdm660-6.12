@@ -479,13 +479,19 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags,
 	if ((dma_addr_t)mem->device_addr != iova) {
 		dprintk(VIDC_ERR, "iova(%pa) truncated to %#x",
 			&iova, mem->device_addr);
-		goto fail_device_address;
+		rc = -EINVAL;
+		goto fail_put_device_address;
 	}
 
 	if (map_kernel) {
 		struct iosys_map map;
 
-		dma_buf_begin_cpu_access(dbuf, DMA_BIDIRECTIONAL);
+		rc = dma_buf_begin_cpu_access(dbuf, DMA_BIDIRECTIONAL);
+		if (rc) {
+			dprintk(VIDC_ERR,
+				"Failed to prepare CPU access: %d\n", rc);
+			goto fail_put_device_address;
+		}
 		mem->kvaddr = dma_buf_vmap_unlocked(dbuf, &map) ? NULL :
 			map.vaddr;
 		if (!mem->kvaddr) {
@@ -503,10 +509,14 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags,
 	return rc;
 
 fail_map:
-	if (map_kernel)
-		dma_buf_end_cpu_access(dbuf, DMA_BIDIRECTIONAL);
+	dma_buf_end_cpu_access(dbuf, DMA_BIDIRECTIONAL);
+fail_put_device_address:
+	msm_dma_put_device_address(flags, &mem->mapping_info, buffer_type);
 fail_device_address:
 	dma_buf_put(dbuf);
+	/* the caller must not put or unmap the buffer a second time */
+	mem->dma_buf = NULL;
+	mem->device_addr = 0;
 fail_shared_mem_alloc:
 	return rc;
 }
