@@ -428,13 +428,13 @@ static int msm_buf_mngr_handle_cont_cmd(struct msm_buf_mngr_device *dev,
 		rc = dma_buf_begin_cpu_access(dmabuf, DMA_BIDIRECTIONAL);
 		if (rc) {
 			pr_err("dma begin access failed rc=%d\n", rc);
-			return rc;
+			goto free_ion_handle;
 		}
 		iaddr = cam_dma_buf_vmap(dmabuf);
 		if (IS_ERR_OR_NULL(iaddr)) {
 			pr_err("dma_buf_vmap failed\n");
 			rc = -EINVAL;
-			goto free_ion_handle;
+			goto end_cpu_access;
 		}
 		for (i = 0; i < cont_cmd->cnt; i++) {
 			temp_addr = iaddr + i;
@@ -485,11 +485,10 @@ free_list:
 	}
 	// ion_unmap_kernel(dev->ion_client, ion_handle);
 	cam_dma_buf_vunmap(dmabuf, iaddr);
-	rc = dma_buf_end_cpu_access(dmabuf, DMA_BIDIRECTIONAL);
-	if (rc) {
+end_cpu_access:
+	/* keep the error that brought us here */
+	if (dma_buf_end_cpu_access(dmabuf, DMA_BIDIRECTIONAL))
 		pr_err("Failed in end cpu access, dmabuf=%pK\n", dmabuf);
-		return rc;
-	}
 free_ion_handle:
 	// ion_free(dev->ion_client, ion_handle);
 	dma_buf_put(dmabuf);
