@@ -309,13 +309,17 @@ static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf)
 
 		dma_buf_vunmap_unlocked(dma_buf, &map);
 	}
+	alloc_data->vaddr = NULL;
 
-	rc = dma_buf_end_cpu_access(dma_buf, DMA_BIDIRECTIONAL);
-	if (rc) {
+	/*
+	 * The kernel mapping is gone at this point: log a failed end of the
+	 * CPU access but let the caller finish releasing the allocation, or
+	 * the attachment and the buffer reference would never be dropped.
+	 */
+	if (dma_buf_end_cpu_access(dma_buf, DMA_BIDIRECTIONAL))
 		dev_err(cb_dev, "%s: kmap dma_buf_end_cpu_access fail\n",
 			__func__);
-		goto err;
-	}
+	return 0;
 
 err:
 	return rc;
