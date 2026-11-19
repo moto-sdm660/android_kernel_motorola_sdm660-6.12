@@ -5,6 +5,7 @@
  * Author: Rob Clark <robdclark@gmail.com>
  */
 
+#include <linux/of_platform.h>
 #include <linux/dma-mapping.h>
 #include <linux/fault-inject.h>
 #include <linux/debugfs.h>
@@ -117,9 +118,32 @@ bool msm_use_mmu(struct drm_device *dev)
 	 * On other platforms IOMMU can be declared specified either for the
 	 * MDP/DPU device or for its parent, MDSS device.
 	 */
-	return priv->is_a2xx ||
-		device_iommu_mapped(dev->dev) ||
-		device_iommu_mapped(dev->dev->parent);
+	if (priv->is_a2xx ||
+	    device_iommu_mapped(dev->dev) ||
+	    device_iommu_mapped(dev->dev->parent))
+		return true;
+
+	/*
+	 * Headless (GPU only, the dummy "msm" device has no OF node): the
+	 * GPU has an IOMMU of its own, so buffers don't need a VRAM
+	 * carveout. This runs before the GPU is bound, look it up.
+	 */
+	if (!dev->dev->of_node) {
+		struct device_node *np;
+		struct platform_device *pdev;
+		bool mapped = false;
+
+		np = of_find_compatible_node(NULL, NULL, "qcom,adreno");
+		pdev = np ? of_find_device_by_node(np) : NULL;
+		if (pdev) {
+			mapped = device_iommu_mapped(&pdev->dev);
+			put_device(&pdev->dev);
+		}
+		of_node_put(np);
+		return mapped;
+	}
+
+	return false;
 }
 
 static int msm_init_vram(struct drm_device *dev)
