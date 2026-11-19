@@ -44,3 +44,12 @@ config FS_ENCRYPTION_INLINE_CRYPT
 	depends on FS_ENCRYPTION && BLK_INLINE_ENCRYPTION
 	help
 	  Enable fscrypt to use inline encryption hardware if available.
+
+config FS_ENCRYPTION_QCOM_ICE_MODE
+	bool "Accept Qualcomm's ICE encryption mode as AES-256-XTS"
+	depends on FS_ENCRYPTION
+	help
+	  Qualcomm kernels had a private fscrypt contents mode (127, "ice")
+	  for AES-256-XTS done by the Inline Crypto Engine, and devices
+	  that shipped with fileencryption=ice still ask for it. Treat it as
+	  AES-256-XTS so such vendor fstabs keep working.

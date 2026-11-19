@@ -85,7 +85,7 @@ select_encryption_mode(const union fscrypt_policy *policy,
 	BUILD_BUG_ON(ARRAY_SIZE(fscrypt_modes) != FSCRYPT_MODE_MAX + 1);
 
 	if (S_ISREG(inode->i_mode))
-		return &fscrypt_modes[fscrypt_policy_contents_mode(policy)];
+		return &fscrypt_modes[fscrypt_unalias_mode(fscrypt_policy_contents_mode(policy))];
 
 	if (S_ISDIR(inode->i_mode) || S_ISLNK(inode->i_mode))
 		return &fscrypt_modes[fscrypt_policy_fnames_mode(policy)];

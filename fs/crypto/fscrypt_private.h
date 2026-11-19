@@ -72,6 +72,21 @@
 /* Keep this in sync with include/uapi/linux/fscrypt.h */
 #define FSCRYPT_MODE_MAX	FSCRYPT_MODE_AES_256_HCTR2
 
+/*
+ * Qualcomm's "ice" mode (FSCRYPT_MODE_PRIVATE in their kernels): AES-256-XTS
+ * done by the storage Inline Crypto Engine. Android vendors that shipped
+ * with fileencryption=ice ask vold for it; treat it as AES-256-XTS.
+ */
+#define FSCRYPT_MODE_QCOM_ICE	127
+
+static inline u8 fscrypt_unalias_mode(u8 mode)
+{
+	if (IS_ENABLED(CONFIG_FS_ENCRYPTION_QCOM_ICE_MODE) &&
+	    mode == FSCRYPT_MODE_QCOM_ICE)
+		return FSCRYPT_MODE_AES_256_XTS;
+	return mode;
+}
+
 struct fscrypt_context_v1 {
 	u8 version; /* FSCRYPT_CONTEXT_V1 */
 	u8 contents_encryption_mode;

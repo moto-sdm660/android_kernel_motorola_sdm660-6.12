@@ -69,6 +69,8 @@ const union fscrypt_policy *fscrypt_get_dummy_policy(struct super_block *sb)
  */
 static bool fscrypt_valid_enc_modes_v1(u32 contents_mode, u32 filenames_mode)
 {
+	contents_mode = fscrypt_unalias_mode(contents_mode);
+
 	if (contents_mode == FSCRYPT_MODE_AES_256_XTS &&
 	    filenames_mode == FSCRYPT_MODE_AES_256_CTS)
 		return true;
