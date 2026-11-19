@@ -304,6 +304,19 @@ static const struct of_device_id gpucc_sdm660_match_table[] = {
 };
 MODULE_DEVICE_TABLE(of, gpucc_sdm660_match_table);
 
+/* GFX LDO (BHS/LDO power switch for GX), inside the GPUCC register space */
+#define GFX_LDO_PWRSWITCH_CTRL	0x901c
+#define LDO_CLAMP_IO		BIT(31)
+#define CPR_BYPASS_IN_LDO_MODE	BIT(30)
+#define PWR_SRC_SEL_LDO		BIT(9)
+#define LDO_UNDER_SW_CTRL	BIT(4)
+#define BHS_EN_REST		BIT(2)
+#define BHS_EN_FEW		BIT(1)
+#define BHS_UNDER_SW_CTL	BIT(0)
+
+#define GFX3D_CMD_RCGR		0x1070
+#define RCG_ROOT_EN		BIT(1)
+
 static int gpucc_sdm660_probe(struct platform_device *pdev)
 {
 	struct regmap *regmap;
@@ -329,6 +342,27 @@ static int gpucc_sdm660_probe(struct platform_device *pdev)
 	gpu_pll_config.l = 0x26;
 	gpu_pll_config.alpha_hi = 0x8a;
 	clk_alpha_pll_configure(&gpu_pll1_pll_out_main, regmap, &gpu_pll_config);
+
+	/*
+	 * GX is fed from VDD_CX through the GFX LDO, which the downstream kernel
+	 * manages with CPR. Without that, run it in BHS (bypass) mode, with the
+	 * BHS switch under GDSC control, as the downstream msm_gfx_ldo driver
+	 * does: otherwise GX never powers up and touching it hangs the bus.
+	 */
+	regmap_update_bits(regmap, GFX_LDO_PWRSWITCH_CTRL, LDO_CLAMP_IO, 0);
+	regmap_update_bits(regmap, GFX_LDO_PWRSWITCH_CTRL, LDO_UNDER_SW_CTRL,
+			   LDO_UNDER_SW_CTRL);
+	regmap_update_bits(regmap, GFX_LDO_PWRSWITCH_CTRL,
+			   PWR_SRC_SEL_LDO | CPR_BYPASS_IN_LDO_MODE, 0);
+	regmap_update_bits(regmap, GFX_LDO_PWRSWITCH_CTRL,
+			   BHS_EN_FEW | BHS_EN_REST, 0);
+	regmap_update_bits(regmap, GFX_LDO_PWRSWITCH_CTRL, BHS_UNDER_SW_CTL, 0);
+
+	/*
+	 * The GX GDSC only turns on with the GFX3D root clock running
+	 * (qcom,force-enable-root-clk downstream): keep its RCG root enabled.
+	 */
+	regmap_update_bits(regmap, GFX3D_CMD_RCGR, RCG_ROOT_EN, RCG_ROOT_EN);
 
 	return qcom_cc_really_probe(&pdev->dev, &gpucc_sdm660_desc, regmap);
 }
