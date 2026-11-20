@@ -559,7 +559,7 @@
 		};
 	};
 
-	soc@0 {
+	soc {
 		#address-cells = <1>;
 		#size-cells = <1>;
 		ranges = <0 0 0 0xffffffff>;
