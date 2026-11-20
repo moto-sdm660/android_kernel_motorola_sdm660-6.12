@@ -90,6 +90,14 @@ config PROC_PAGE_MONITOR
 	  /proc/kpagecount, and /proc/kpageflags. Disabling these
 	  interfaces will reduce the size of the kernel by approximately 4kb.
 
+config PROC_CMDLINE_APPEND_ANDROID_FORCE_NORMAL_BOOT
+	bool "Append androidboot.force_normal_boot=1 to /proc/cmdline on skip_initramfs"
+	depends on PROC_FS
+	help
+	  Bootloaders of devices with the recovery in the boot image used to
+	  pass skip_initramfs to boot the system instead of the recovery.
+	  Android init now wants androidboot.force_normal_boot=1 for that.
+
 config PROC_CHILDREN
 	bool "Include /proc/<pid>/task/<tid>/children file"
 	depends on PROC_FS
