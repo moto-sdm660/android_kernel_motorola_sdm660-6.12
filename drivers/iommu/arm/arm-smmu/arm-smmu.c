@@ -1689,10 +1689,18 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 	for (i = 0; i < smmu->num_mapping_groups; ++i)
 		arm_smmu_write_sme(smmu, i);
 
-	/* Make sure all context banks are disabled and clear CB_FSR  */
-	for (i = 0; i < smmu->num_context_banks; ++i) {
-		arm_smmu_write_context_bank(smmu, i);
-		arm_smmu_cb_write(smmu, i, ARM_SMMU_CB_FSR, ARM_SMMU_CB_FSR_FAULT);
+	/*
+	 * Qualcomm SMMUs whose context banks the firmware already set up, some
+	 * of them for its own (secure) use: touching those hangs the bus.
+	 * Downstream marks them qcom,skip-init.
+	 */
+	if (!of_property_read_bool(smmu->dev->of_node, "qcom,skip-init")) {
+		/* Make sure all context banks are disabled and clear CB_FSR  */
+		for (i = 0; i < smmu->num_context_banks; ++i) {
+			arm_smmu_write_context_bank(smmu, i);
+			arm_smmu_cb_write(smmu, i, ARM_SMMU_CB_FSR,
+					  ARM_SMMU_CB_FSR_FAULT);
+		}
 	}
 
 	/* Invalidate the TLB, just in case */
