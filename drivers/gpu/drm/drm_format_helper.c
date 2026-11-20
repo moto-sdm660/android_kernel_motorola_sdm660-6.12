@@ -1112,6 +1112,16 @@ int drm_fb_blit(struct iosys_map *dst, const unsigned int *dst_pitch, uint32_t d
 	} else if (fb_format == (dst_format & ~DRM_FORMAT_BIG_ENDIAN)) {
 		drm_fb_swab(dst, dst_pitch, src, fb, clip, false, state);
 		return 0;
+	} else if ((fb_format == DRM_FORMAT_XBGR8888 ||
+		    fb_format == DRM_FORMAT_ABGR8888) &&
+		   (dst_format == DRM_FORMAT_XRGB8888 ||
+		    dst_format == DRM_FORMAT_ARGB8888)) {
+		static const u8 dst_pixsize[DRM_FORMAT_MAX_PLANES] = { 4 };
+
+		/* swapping red and blue works both ways */
+		drm_fb_xfrm(dst, dst_pitch, dst_pixsize, src, fb, clip, false,
+			    state, drm_fb_xrgb8888_to_abgr8888_line);
+		return 0;
 	} else if (fb_format == DRM_FORMAT_XRGB8888) {
 		if (dst_format == DRM_FORMAT_RGB565) {
 			drm_fb_xrgb8888_to_rgb565(dst, dst_pitch, src, fb, clip, state, false);
@@ -1398,6 +1408,25 @@ size_t drm_fb_build_fourcc_list(struct drm_device *dev,
 
 		*fourccs = fourcc;
 		++fourccs;
+	}
+
+	/*
+	 * XBGR8888/ABGR8888 (Android's RGBA_8888) on XRGB8888/ARGB8888
+	 * displays: drm_fb_blit() swaps red and blue.
+	 */
+	if (is_listed_fourcc(native_fourccs, native_nfourccs, DRM_FORMAT_XRGB8888) ||
+	    is_listed_fourcc(native_fourccs, native_nfourccs, DRM_FORMAT_ARGB8888)) {
+		static const u32 bgr_fourccs[] = {
+			DRM_FORMAT_XBGR8888,
+			DRM_FORMAT_ABGR8888,
+		};
+
+		for (i = 0; i < ARRAY_SIZE(bgr_fourccs) && fourccs < fourccs_end; ++i) {
+			if (is_listed_fourcc(fourccs_out, fourccs - fourccs_out, bgr_fourccs[i]))
+				continue;
+			*fourccs = bgr_fourccs[i];
+			++fourccs;
+		}
 	}
 
 	return fourccs - fourccs_out;
