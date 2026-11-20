@@ -5,6 +5,7 @@
 #include <linux/errno.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/notifier.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
@@ -24,6 +25,7 @@ struct pm8916_pon {
 	struct regmap *regmap;
 	u32 baseaddr;
 	struct reboot_mode_driver reboot_mode;
+	struct notifier_block reboot_nb;
 	long reason_shift;
 };
 
@@ -42,6 +44,40 @@ static int pm8916_reboot_mode_write(struct reboot_mode_driver *reboot,
 		dev_err(pon->dev, "update reboot mode bits failed\n");
 
 	return ret;
+}
+
+#define PON_PS_HOLD_RST_CTL	0x5a
+#define PON_PS_HOLD_RST_CTL2	0x5b
+#define PON_RESET_EN		BIT(7)
+#define PON_POWER_OFF_MASK	0xf
+#define PON_WARM_RESET		0x01
+
+/*
+ * The bootloader may leave PS_HOLD configured for a hard reset, which also
+ * powers the DDR down. Like the downstream kernels, ask for a warm reset on
+ * reboot, so that RAM (and pstore with it) survives.
+ */
+static void pm8916_pon_set_warm_reset(struct pm8916_pon *pon)
+{
+	regmap_update_bits(pon->regmap, pon->baseaddr + PON_PS_HOLD_RST_CTL2,
+			   PON_RESET_EN, 0);
+	/* 10 sleep clock cycles, plus margin */
+	udelay(500);
+	regmap_update_bits(pon->regmap, pon->baseaddr + PON_PS_HOLD_RST_CTL,
+			   PON_POWER_OFF_MASK, PON_WARM_RESET);
+	regmap_update_bits(pon->regmap, pon->baseaddr + PON_PS_HOLD_RST_CTL2,
+			   PON_RESET_EN, PON_RESET_EN);
+}
+
+static int pm8916_pon_reboot_notify(struct notifier_block *nb,
+				    unsigned long action, void *data)
+{
+	struct pm8916_pon *pon = container_of(nb, struct pm8916_pon, reboot_nb);
+
+	if (action == SYS_RESTART)
+		pm8916_pon_set_warm_reset(pon);
+
+	return NOTIFY_DONE;
 }
 
 static int pm8916_pon_probe(struct platform_device *pdev)
@@ -68,6 +104,18 @@ static int pm8916_pon_probe(struct platform_device *pdev)
 		return error;
 
 	reason_shift = (long)of_device_get_match_data(&pdev->dev);
+
+	if (of_property_read_bool(pdev->dev.of_node, "qcom,ps-hold-warm-reset")) {
+		/*
+		 * Also right away: panics and watchdog bites reset without
+		 * going through the reboot notifiers.
+		 */
+		pm8916_pon_set_warm_reset(pon);
+		pon->reboot_nb.notifier_call = pm8916_pon_reboot_notify;
+		error = devm_register_reboot_notifier(&pdev->dev, &pon->reboot_nb);
+		if (error)
+			dev_warn(&pdev->dev, "no warm reset on reboot: %d\n", error);
+	}
 
 	if (reason_shift != NO_REASON_SHIFT) {
 		pon->reboot_mode.dev = &pdev->dev;
