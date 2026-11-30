@@ -1,10 +1,14 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * cs35l35.h -- CS35L35 ALSA SoC audio driver
  *
  * Copyright 2016 Cirrus Logic, Inc.
  *
  * Author: Brian Austin <brian.austin@cirrus.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
  */
 
 #ifndef __CS35L35_H__
@@ -144,15 +148,13 @@
 #define CS35L35_MON_FRM_MASK		0x80
 #define CS35L35_MON_FRM_SHIFT		7
 
-#define CS35L35_IMON_SCALE_MASK		0xF8
-#define CS35L35_IMON_SCALE_SHIFT	3
-
 #define CS35L35_MS_MASK			0x80
 #define CS35L35_MS_SHIFT		7
 #define CS35L35_SPMODE_MASK		0x40
 #define CS35L35_SP_DRV_MASK		0x10
 #define CS35L35_SP_DRV_SHIFT		4
 #define CS35L35_CLK_CTL2_MASK		0xFF
+#define CS35L35_CLK_DIV_MASK		0x3
 #define CS35L35_PDM_MODE_MASK		0x40
 #define CS35L35_PDM_MODE_SHIFT		6
 #define CS35L35_CLK_SOURCE_MASK		0x03
@@ -168,7 +170,6 @@
 #define CS35L35_SP_SCLKS_48FS		0x0B
 #define CS35L35_SP_SCLKS_64FS		0x0F
 #define CS35L35_SP_RATE_MASK		0xC0
-#define CS35L35_SP_RATE_SHIFT		6
 
 #define CS35L35_PDN_BST_MASK		0x06
 #define CS35L35_PDN_BST_FETON_SHIFT	1
@@ -183,25 +184,10 @@
 
 #define CS35L35_BST_CTL_MASK		0x7F
 #define CS35L35_BST_CTL_SHIFT		0
-#define CS35L35_BST_IPK_MASK		0x1F
-#define CS35L35_BST_IPK_SHIFT		0
 #define CS35L35_AMP_MUTE_MASK		0x20
 #define CS35L35_AMP_MUTE_SHIFT		5
 #define CS35L35_AMP_GAIN_ZC_MASK	0x10
 #define CS35L35_AMP_GAIN_ZC_SHIFT	4
-
-#define CS35L35_AMP_DIGSFT_MASK		0x02
-#define CS35L35_AMP_DIGSFT_SHIFT	1
-
-/* CS35L35_SP_FMT_CTL3 */
-#define CS35L35_SP_I2S_DRV_MASK		0x03
-#define CS35L35_SP_I2S_DRV_SHIFT	0
-
-/* Boost Converter Config */
-#define CS35L35_BST_CONV_COEFF_MASK	0xFF
-#define CS35L35_BST_CONV_SLOPE_MASK	0xFF
-#define CS35L35_BST_CONV_LBST_MASK	0x03
-#define CS35L35_BST_CONV_SWFREQ_MASK	0xF0
 
 /* Class H Algorithm Control */
 #define CS35L35_CH_STEREO_MASK		0x40
@@ -271,21 +257,29 @@
 #define CS35L35_IMON_OVFL		0x04
 
 #define CS35L35_FORMATS (SNDRV_PCM_FMTBIT_U8 | SNDRV_PCM_FMTBIT_S16_LE | \
-			SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S32_LE)
+			SNDRV_PCM_FMTBIT_S24_LE)
 
 struct  cs35l35_private {
-	struct device *dev;
+	struct i2c_client *i2c_client;
+	struct snd_soc_codec *codec;
 	struct cs35l35_platform_data pdata;
 	struct regmap *regmap;
 	struct regulator_bulk_data supplies[2];
 	int num_supplies;
 	int sysclk;
 	int sclk;
+	int mclk_pll;
+	int mclk_div;
+	int mclk_sp_base;
+	bool tdm_mode;
 	bool pdm_mode;
-	bool i2s_mode;
-	bool clock_consumer;
+	bool i2s_enabled;
+	bool slave_mode;
+	bool pdm_mclk_switch;
 	/* GPIO for /RST */
 	struct gpio_desc *reset_gpio;
+	/* GPIO for INT */
+	struct gpio_desc *irq_gpio;
 	struct completion pdn_done;
 };
 

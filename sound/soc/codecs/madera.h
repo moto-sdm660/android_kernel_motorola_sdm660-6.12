@@ -14,6 +14,7 @@
 #include <sound/madera-pdata.h>
 
 #include "wm_adsp.h"
+#include "madera-slimbus.h"
 
 #define MADERA_FLL1_REFCLK		1
 #define MADERA_FLL2_REFCLK		2
@@ -143,6 +144,21 @@ struct madera_priv {
 	int tdm_slots[MADERA_MAX_AIF];
 
 	int domain_group_ref[MADERA_N_DOM_GRPS];
+
+	/* SLIMbus port and channel state, see madera-slimbus.c */
+	u32 rx_port_handle[MADERA_SLIMBUS_MAX_CHANNELS];
+	u32 tx_port_handle[MADERA_SLIMBUS_MAX_CHANNELS];
+	u16 rx_channel_handle[MADERA_SLIMBUS_MAX_CHANNELS];
+	u16 tx_channel_handle[MADERA_SLIMBUS_MAX_CHANNELS];
+	u16 rx_chan_map_slot[3][MADERA_SLIMBUS_MAX_CHANNELS];
+	u16 tx_chan_map_slot[3][MADERA_SLIMBUS_MAX_CHANNELS];
+	int rx_chan_map_num[3];
+	int tx_chan_map_num[3];
+	u32 rx1_samplerate;
+	u32 rx1_sampleszbits;
+	u32 rx2_samplerate;
+	u32 rx2_sampleszbits;
+	u8 slim_logic_addr;
 };
 
 struct madera_fll_cfg {
@@ -288,6 +304,9 @@ extern const unsigned int madera_mixer_values[MADERA_NUM_MIXER_INPUTS];
 	MADERA_MIXER_ROUTES(name, name "L"),		\
 	MADERA_MIXER_ROUTES(name, name "R")
 
+#define MADERA_SAMPLE_RATE_CONTROL(name, domain) \
+	SOC_ENUM(name, madera_sample_rate[(domain) - 2])
+
 #define MADERA_RATE_ENUM(xname, xenum) \
 {	.iface = SNDRV_CTL_ELEM_IFACE_MIXER, .name = xname,\
 	.info = snd_soc_info_enum_double, \
@@ -324,6 +343,7 @@ extern const unsigned int madera_mixer_values[MADERA_NUM_MIXER_INPUTS];
 
 extern const struct snd_soc_dai_ops madera_dai_ops;
 extern const struct snd_soc_dai_ops madera_simple_dai_ops;
+extern const struct snd_soc_dai_ops madera_slim_dai_ops;
 
 extern const struct snd_kcontrol_new madera_inmux[];
 extern const struct snd_kcontrol_new madera_inmode[];
@@ -337,8 +357,13 @@ extern const struct soc_enum madera_isrc_fsh[];
 extern const struct soc_enum madera_asrc1_rate[];
 extern const struct soc_enum madera_asrc1_bidir_rate[];
 extern const struct soc_enum madera_asrc2_rate[];
+extern const struct soc_enum madera_output_rate;
+extern const struct soc_enum madera_output_ext_rate;
+extern const struct soc_enum madera_input_rate[];
 extern const struct soc_enum madera_dfc_width[];
 extern const struct soc_enum madera_dfc_type[];
+extern const struct soc_enum madera_fx_rate;
+extern const struct soc_enum madera_spdif_rate;
 
 extern const struct soc_enum madera_in_vi_ramp;
 extern const struct soc_enum madera_in_vd_ramp;
@@ -368,6 +393,8 @@ int madera_dfc_put(struct snd_kcontrol *kcontrol,
 		   struct snd_ctl_elem_value *ucontrol);
 
 int madera_lp_mode_put(struct snd_kcontrol *kcontrol,
+		       struct snd_ctl_elem_value *ucontrol);
+int madera_in_rate_put(struct snd_kcontrol *kcontrol,
 		       struct snd_ctl_elem_value *ucontrol);
 
 int madera_out1_demux_put(struct snd_kcontrol *kcontrol,
@@ -422,7 +449,11 @@ int madera_core_init(struct madera_priv *priv);
 int madera_core_free(struct madera_priv *priv);
 int madera_init_overheat(struct madera_priv *priv);
 int madera_free_overheat(struct madera_priv *priv);
-int madera_init_inputs(struct snd_soc_component *component);
+int madera_init_inputs(struct snd_soc_component *component,
+		       const char * const *dmic_inputs,
+		       int n_dmic_inputs,
+		       const char * const *dmic_refs,
+		       int n_dmic_refs);
 int madera_init_outputs(struct snd_soc_component *component,
 			const struct snd_soc_dapm_route *routes,
 			int n_mono_routes, int n_real);
@@ -430,7 +461,7 @@ int madera_init_bus_error_irq(struct madera_priv *priv, int dsp_num,
 			      irq_handler_t handler);
 void madera_free_bus_error_irq(struct madera_priv *priv, int dsp_num);
 
-int madera_init_dai(struct madera_priv *priv, int id);
+int madera_init_dai(struct madera_priv *priv, int dai);
 
 int madera_set_output_mode(struct snd_soc_component *component, int output,
 			   bool differential);

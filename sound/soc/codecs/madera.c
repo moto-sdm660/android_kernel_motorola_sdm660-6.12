@@ -195,9 +195,9 @@ int madera_clk_ev(struct snd_soc_dapm_widget *w,
 
 	switch (event) {
 	case SND_SOC_DAPM_PRE_PMU:
-		return clk_prepare_enable(madera->mclk[clk_idx].clk);
+		return clk_prepare_enable(madera->mclk[clk_idx]);
 	case SND_SOC_DAPM_POST_PMD:
-		clk_disable_unprepare(madera->mclk[clk_idx].clk);
+		clk_disable_unprepare(madera->mclk[clk_idx]);
 		return 0;
 	default:
 		return 0;
@@ -370,7 +370,7 @@ static int madera_get_variable_u32_array(struct device *dev,
 {
 	int n, ret;
 
-	n = device_property_count_u32(dev, propname);
+	n = device_property_read_u32_array(dev, propname, NULL, 0);
 	if (n < 0) {
 		if (n == -EINVAL)
 			return 0;	/* missing, ignore */
@@ -455,7 +455,24 @@ static void madera_prop_get_pdata(struct madera_priv *priv)
 	madera_get_variable_u32_array(madera->dev, "cirrus,dmic-ref",
 				      pdata->dmic_ref,
 				      ARRAY_SIZE(pdata->dmic_ref), 1);
+
+	pdata->auxpdm_slave_mode = device_property_present(madera->dev,
+							   "cirrus,auxpdm-slave-mode");
+	pdata->auxpdm_falling_edge = device_property_present(madera->dev,
+							     "cirrus,auxpdm-falling-edge");
 }
+
+static const char * const madera_sample_rate_text[MADERA_SAMPLE_RATE_ENUM_SIZE] = {
+	"12kHz", "24kHz", "48kHz", "96kHz", "192kHz", "384kHz",
+	"11.025kHz", "22.05kHz", "44.1kHz", "88.2kHz", "176.4kHz", "352.8kHz",
+	"4kHz", "8kHz", "16kHz", "32kHz",
+};
+
+static const unsigned int madera_sample_rate_val[MADERA_SAMPLE_RATE_ENUM_SIZE] = {
+	0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+	0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+	0x10, 0x11, 0x12, 0x13,
+};
 
 int madera_core_init(struct madera_priv *priv)
 {
@@ -464,13 +481,15 @@ int madera_core_init(struct madera_priv *priv)
 	/* trap undersized array initializers */
 	BUILD_BUG_ON(!madera_mixer_texts[MADERA_NUM_MIXER_INPUTS - 1]);
 	BUILD_BUG_ON(!madera_mixer_values[MADERA_NUM_MIXER_INPUTS - 1]);
+	BUILD_BUG_ON(!madera_sample_rate_text[MADERA_SAMPLE_RATE_ENUM_SIZE - 1]);
+	BUILD_BUG_ON(!madera_sample_rate_val[MADERA_SAMPLE_RATE_ENUM_SIZE - 1]);
 
 	if (!dev_get_platdata(priv->madera->dev))
 		madera_prop_get_pdata(priv);
 
 	mutex_init(&priv->rate_lock);
 
-	for (i = 0; i < MADERA_MAX_HP_OUTPUT; i++)
+	for (i = 0; i < MADERA_MAX_OUTPUT; i++)
 		priv->madera->out_clamp[i] = true;
 
 	return 0;
@@ -547,7 +566,7 @@ int madera_out1_demux_put(struct snd_kcontrol *kcontrol,
 	struct madera_priv *priv = snd_soc_component_get_drvdata(component);
 	struct madera *madera = priv->madera;
 	struct soc_enum *e = (struct soc_enum *)kcontrol->private_value;
-	unsigned int ep_sel, mux, change;
+	unsigned int mux, change;
 	bool out_mono;
 	int ret;
 
@@ -558,11 +577,11 @@ int madera_out1_demux_put(struct snd_kcontrol *kcontrol,
 
 	snd_soc_dapm_mutex_lock(dapm);
 
-	ep_sel = mux << MADERA_EP_SEL_SHIFT;
+	madera->ep_sel = mux << MADERA_EP_SEL_SHIFT;
 
 	change = snd_soc_component_test_bits(component, MADERA_OUTPUT_ENABLES_1,
 					     MADERA_EP_SEL_MASK,
-					     ep_sel);
+					     madera->ep_sel);
 	if (!change)
 		goto end;
 
@@ -579,12 +598,12 @@ int madera_out1_demux_put(struct snd_kcontrol *kcontrol,
 	if (madera->out_clamp[0])
 		ret = regmap_update_bits(madera->regmap,
 					 MADERA_OUTPUT_ENABLES_1,
-					 MADERA_EP_SEL_MASK, ep_sel);
+					 MADERA_EP_SEL_MASK, madera->ep_sel);
 	if (ret) {
 		dev_err(madera->dev, "Failed to set OUT1 demux: %d\n", ret);
 	} else {
 		/* apply correct setting for mono mode */
-		if (!ep_sel && !madera->pdata.codec.out_mono[0])
+		if (!madera->ep_sel && !madera->pdata.codec.out_mono[0])
 			out_mono = false; /* stereo HP */
 		else
 			out_mono = true; /* EP or mono HP */
@@ -599,7 +618,7 @@ int madera_out1_demux_put(struct snd_kcontrol *kcontrol,
 	 * if HPDET has disabled the clamp while switching to HPOUT
 	 * OUT1 should remain disabled
 	 */
-	if (ep_sel ||
+	if (madera->ep_sel ||
 	    (madera->out_clamp[0] && !madera->out_shorted[0])) {
 		ret = regmap_update_bits(madera->regmap,
 					 MADERA_OUTPUT_ENABLES_1,
@@ -618,13 +637,7 @@ int madera_out1_demux_put(struct snd_kcontrol *kcontrol,
 end:
 	snd_soc_dapm_mutex_unlock(dapm);
 
-	ret = snd_soc_dapm_mux_update_power(dapm, kcontrol, mux, e, NULL);
-	if (ret < 0) {
-		dev_err(madera->dev, "Failed to update demux power state: %d\n", ret);
-		return ret;
-	}
-
-	return change;
+	return snd_soc_dapm_mux_update_power(dapm, kcontrol, mux, e, NULL);
 }
 EXPORT_SYMBOL_GPL(madera_out1_demux_put);
 
@@ -633,12 +646,13 @@ int madera_out1_demux_get(struct snd_kcontrol *kcontrol,
 {
 	struct snd_soc_component *component =
 		snd_soc_dapm_kcontrol_component(kcontrol);
-	unsigned int val;
+	struct snd_soc_dapm_context *dapm =
+		snd_soc_dapm_kcontrol_dapm(kcontrol);
+	struct madera *madera = dev_get_drvdata(component->dev->parent);
 
-	val = snd_soc_component_read(component, MADERA_OUTPUT_ENABLES_1);
-	val &= MADERA_EP_SEL_MASK;
-	val >>= MADERA_EP_SEL_SHIFT;
-	ucontrol->value.enumerated.item[0] = val;
+	snd_soc_dapm_mutex_lock(dapm);
+	ucontrol->value.enumerated.item[0] = madera->ep_sel >> MADERA_EP_SEL_SHIFT;
+	snd_soc_dapm_mutex_unlock(dapm);
 
 	return 0;
 }
@@ -899,7 +913,7 @@ static int madera_adsp_rate_put(struct snd_kcontrol *kcontrol,
 	struct soc_enum *e = (struct soc_enum *)kcontrol->private_value;
 	const int adsp_num = e->shift_l;
 	const unsigned int item = ucontrol->value.enumerated.item[0];
-	int ret = 0;
+	int ret;
 
 	if (item >= e->items)
 		return -EINVAL;
@@ -911,15 +925,15 @@ static int madera_adsp_rate_put(struct snd_kcontrol *kcontrol,
 	 */
 	mutex_lock(&priv->rate_lock);
 
-	if (!madera_can_change_grp_rate(priv, priv->adsp[adsp_num].cs_dsp.base)) {
+	if (!madera_can_change_grp_rate(priv, priv->adsp[adsp_num].base)) {
 		dev_warn(priv->madera->dev,
 			 "Cannot change '%s' while in use by active audio paths\n",
 			 kcontrol->id.name);
 		ret = -EBUSY;
-	} else if (priv->adsp_rate_cache[adsp_num] != e->values[item]) {
+	} else {
 		/* Volatile register so defer until the codec is powered up */
 		priv->adsp_rate_cache[adsp_num] = e->values[item];
-		ret = 1;
+		ret = 0;
 	}
 
 	mutex_unlock(&priv->rate_lock);
@@ -970,7 +984,7 @@ static int madera_write_adsp_clk_setting(struct madera_priv *priv,
 	unsigned int mask = MADERA_DSP_RATE_MASK;
 	int ret;
 
-	val = priv->adsp_rate_cache[dsp->cs_dsp.num - 1] << MADERA_DSP_RATE_SHIFT;
+	val = priv->adsp_rate_cache[dsp->num - 1] << MADERA_DSP_RATE_SHIFT;
 
 	switch (priv->madera->type) {
 	case CS47L35:
@@ -984,15 +998,15 @@ static int madera_write_adsp_clk_setting(struct madera_priv *priv,
 		/* Configure exact dsp frequency */
 		dev_dbg(priv->madera->dev, "Set DSP frequency to 0x%x\n", freq);
 
-		ret = regmap_write(dsp->cs_dsp.regmap,
-				   dsp->cs_dsp.base + MADERA_DSP_CONFIG_2_OFFS, freq);
+		ret = regmap_write(dsp->regmap,
+				   dsp->base + MADERA_DSP_CONFIG_2_OFFS, freq);
 		if (ret)
 			goto err;
 		break;
 	}
 
-	ret = regmap_update_bits(dsp->cs_dsp.regmap,
-				 dsp->cs_dsp.base + MADERA_DSP_CONFIG_1_OFFS,
+	ret = regmap_update_bits(dsp->regmap,
+				 dsp->base + MADERA_DSP_CONFIG_1_OFFS,
 				 mask, val);
 	if (ret)
 		goto err;
@@ -1002,7 +1016,7 @@ static int madera_write_adsp_clk_setting(struct madera_priv *priv,
 	return 0;
 
 err:
-	dev_err(dsp->cs_dsp.dev, "Failed to set DSP%d clock: %d\n", dsp->cs_dsp.num, ret);
+	dev_err(dsp->dev, "Failed to set DSP%d clock: %d\n", dsp->num, ret);
 
 	return ret;
 }
@@ -1024,7 +1038,7 @@ int madera_set_adsp_clk(struct madera_priv *priv, int dsp_num,
 	 * changes are locked out by the domain_group_ref reference count.
 	 */
 
-	ret = regmap_read(dsp->cs_dsp.regmap,  dsp->cs_dsp.base, &cur);
+	ret = regmap_read(dsp->regmap,  dsp->base, &cur);
 	if (ret) {
 		dev_err(madera->dev,
 			"Failed to read current DSP rate: %d\n", ret);
@@ -1033,7 +1047,7 @@ int madera_set_adsp_clk(struct madera_priv *priv, int dsp_num,
 
 	cur &= MADERA_DSP_RATE_MASK;
 
-	new = priv->adsp_rate_cache[dsp->cs_dsp.num - 1] << MADERA_DSP_RATE_SHIFT;
+	new = priv->adsp_rate_cache[dsp->num - 1] << MADERA_DSP_RATE_SHIFT;
 
 	if (new == cur) {
 		dev_dbg(madera->dev, "DSP rate not changed\n");
@@ -1070,7 +1084,12 @@ int madera_rate_put(struct snd_kcontrol *kcontrol,
 	 */
 	mutex_lock(&priv->rate_lock);
 
-	val = snd_soc_component_read(component, e->reg);
+	ret = snd_soc_component_read(component, e->reg, &val);
+	if (ret < 0) {
+		dev_warn(priv->madera->dev, "Failed to read 0x%x (%d)\n",
+			 e->reg, ret);
+		goto out;
+	}
 	val >>= e->shift_l;
 	val &= e->mask;
 	if (snd_soc_enum_item_to_val(e, item) == val) {
@@ -1189,12 +1208,44 @@ static void madera_configure_input_mode(struct madera *madera)
 	}
 }
 
-int madera_init_inputs(struct snd_soc_component *component)
+int madera_init_inputs(struct snd_soc_component *component,
+		       const char * const *dmic_inputs, int n_dmic_inputs,
+		       const char * const *dmic_refs, int n_dmic_refs)
 {
+	struct snd_soc_dapm_context *dapm =
+		snd_soc_component_get_dapm(component);
 	struct madera_priv *priv = snd_soc_component_get_drvdata(component);
 	struct madera *madera = priv->madera;
+	unsigned int ref;
+	int i, ret;
+	struct snd_soc_dapm_route routes[2];
+
+	memset(&routes, 0, sizeof(routes));
 
 	madera_configure_input_mode(madera);
+
+	for (i = 0; i < n_dmic_inputs / 2; ++i) {
+		ref = madera->pdata.codec.dmic_ref[i];
+		if (ref >= n_dmic_refs) {
+			dev_err(madera->dev,
+				"Illegal DMIC ref %u for IN%d\n", ref, i);
+			return -EINVAL;
+		}
+
+		routes[0].source = dmic_refs[ref];
+		routes[1].source = dmic_refs[ref];
+		routes[0].sink = dmic_inputs[i * 2];
+		routes[1].sink = dmic_inputs[(i * 2) + 1];
+
+		ret = snd_soc_dapm_add_routes(dapm, routes, 2);
+		if (ret)
+			dev_warn(madera->dev,
+				 "Failed to add routes for %s->(%s,%s) (%d)\n",
+				 routes[0].source,
+				 routes[0].sink,
+				 routes[1].sink,
+				 ret);
+	}
 
 	return 0;
 }
@@ -1623,6 +1674,25 @@ EXPORT_SYMBOL_GPL(madera_ng_tlv);
 const DECLARE_TLV_DB_SCALE(madera_mixer_tlv, -3200, 100, 0);
 EXPORT_SYMBOL_GPL(madera_mixer_tlv);
 
+const struct soc_enum madera_sample_rate[] = {
+	SOC_VALUE_ENUM_SINGLE(MADERA_SAMPLE_RATE_2,
+			      MADERA_SAMPLE_RATE_2_SHIFT, 0x1f,
+			      MADERA_SAMPLE_RATE_ENUM_SIZE,
+			      madera_sample_rate_text,
+			      madera_sample_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_SAMPLE_RATE_3,
+			      MADERA_SAMPLE_RATE_3_SHIFT, 0x1f,
+			      MADERA_SAMPLE_RATE_ENUM_SIZE,
+			      madera_sample_rate_text,
+			      madera_sample_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_ASYNC_SAMPLE_RATE_2,
+			      MADERA_ASYNC_SAMPLE_RATE_2_SHIFT, 0x1f,
+			      MADERA_SAMPLE_RATE_ENUM_SIZE,
+			      madera_sample_rate_text,
+			      madera_sample_rate_val),
+};
+EXPORT_SYMBOL_GPL(madera_sample_rate);
+
 const char * const madera_rate_text[MADERA_RATE_ENUM_SIZE] = {
 	"SYNCCLK rate 1", "SYNCCLK rate 2", "SYNCCLK rate 3",
 	"ASYNCCLK rate 1", "ASYNCCLK rate 2",
@@ -1633,6 +1703,88 @@ const unsigned int madera_rate_val[MADERA_RATE_ENUM_SIZE] = {
 	0x0, 0x1, 0x2, 0x8, 0x9,
 };
 EXPORT_SYMBOL_GPL(madera_rate_val);
+
+const struct soc_enum madera_output_rate =
+	SOC_VALUE_ENUM_SINGLE(MADERA_OUTPUT_RATE_1,
+			      MADERA_OUT_RATE_SHIFT,
+			      MADERA_OUT_RATE_MASK >> MADERA_OUT_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val);
+EXPORT_SYMBOL_GPL(madera_output_rate);
+
+const struct soc_enum madera_output_ext_rate =
+	SOC_VALUE_ENUM_SINGLE(MADERA_OUTPUT_RATE_1,
+			      MADERA_OUT_RATE_SHIFT,
+			      MADERA_OUT_RATE_MASK >> MADERA_OUT_RATE_SHIFT,
+			      MADERA_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val);
+EXPORT_SYMBOL_GPL(madera_output_ext_rate);
+
+const struct soc_enum madera_input_rate[] = {
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN1L_RATE_CONTROL,
+			      MADERA_IN1L_RATE_SHIFT,
+			      MADERA_IN1L_RATE_MASK >> MADERA_IN1L_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN1R_RATE_CONTROL,
+			      MADERA_IN1R_RATE_SHIFT,
+			      MADERA_IN1R_RATE_MASK >> MADERA_IN1R_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN2L_RATE_CONTROL,
+			      MADERA_IN2L_RATE_SHIFT,
+			      MADERA_IN2L_RATE_MASK >> MADERA_IN2L_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN2R_RATE_CONTROL,
+			      MADERA_IN2R_RATE_SHIFT,
+			      MADERA_IN2R_RATE_MASK >> MADERA_IN2R_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN3L_RATE_CONTROL,
+			      MADERA_IN3L_RATE_SHIFT,
+			      MADERA_IN3L_RATE_MASK >> MADERA_IN3L_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN3R_RATE_CONTROL,
+			      MADERA_IN3R_RATE_SHIFT,
+			      MADERA_IN3R_RATE_MASK >> MADERA_IN3R_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN4L_RATE_CONTROL,
+			      MADERA_IN4L_RATE_SHIFT,
+			      MADERA_IN4L_RATE_MASK >> MADERA_IN4L_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN4R_RATE_CONTROL,
+			      MADERA_IN4R_RATE_SHIFT,
+			      MADERA_IN4R_RATE_MASK >> MADERA_IN4R_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN5L_RATE_CONTROL,
+			      MADERA_IN5L_RATE_SHIFT,
+			      MADERA_IN5L_RATE_MASK >> MADERA_IN5L_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+	SOC_VALUE_ENUM_SINGLE(MADERA_IN5R_RATE_CONTROL,
+			      MADERA_IN5R_RATE_SHIFT,
+			      MADERA_IN5R_RATE_MASK >> MADERA_IN5R_RATE_SHIFT,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val),
+};
+EXPORT_SYMBOL_GPL(madera_input_rate);
 
 static const char * const madera_dfc_width_text[MADERA_DFC_WIDTH_ENUM_SIZE] = {
 	"8 bit", "16 bit", "20 bit", "24 bit", "32 bit",
@@ -1882,6 +2034,22 @@ const struct soc_enum madera_dfc_type[] = {
 			      madera_dfc_type_val),
 };
 EXPORT_SYMBOL_GPL(madera_dfc_type);
+
+const struct soc_enum madera_fx_rate =
+	SOC_VALUE_ENUM_SINGLE(MADERA_FX_CTRL1,
+			      MADERA_FX_RATE_SHIFT, 0xf,
+			      MADERA_RATE_ENUM_SIZE,
+			      madera_rate_text, madera_rate_val);
+EXPORT_SYMBOL_GPL(madera_fx_rate);
+
+const struct soc_enum madera_spdif_rate =
+	SOC_VALUE_ENUM_SINGLE(MADERA_SPD1_TX_CONTROL,
+			      MADERA_SPD1_RATE_SHIFT,
+			      0x0f,
+			      MADERA_SYNC_RATE_ENUM_SIZE,
+			      madera_rate_text,
+			      madera_rate_val);
+EXPORT_SYMBOL_GPL(madera_spdif_rate);
 
 const struct soc_enum madera_isrc_fsh[] = {
 	SOC_VALUE_ENUM_SINGLE(MADERA_ISRC_1_CTRL_1,
@@ -2159,6 +2327,39 @@ const struct soc_enum madera_output_anc_src[] = {
 };
 EXPORT_SYMBOL_GPL(madera_output_anc_src);
 
+int madera_in_rate_put(struct snd_kcontrol *kcontrol,
+		       struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component =
+		snd_soc_kcontrol_component(kcontrol);
+	struct snd_soc_dapm_context *dapm =
+		snd_soc_component_get_dapm(component);
+	struct soc_enum *e = (struct soc_enum *)kcontrol->private_value;
+	unsigned int val, mask;
+	int ret = 0;
+
+	snd_soc_dapm_mutex_lock(dapm);
+
+	/* Cannot change rate on an active input */
+	ret = snd_soc_component_read(component, MADERA_INPUT_ENABLES, &val);
+	if (ret)
+		goto exit;
+
+	mask = (e->reg - MADERA_IN1L_CONTROL) / 4;
+	mask ^= 0x1; /* Flip bottom bit for channel order */
+
+	if ((val) & (1 << mask)) {
+		ret = -EBUSY;
+		goto exit;
+	}
+
+	ret = snd_soc_put_enum_double(kcontrol, ucontrol);
+exit:
+	snd_soc_dapm_mutex_unlock(dapm);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(madera_in_rate_put);
+
 int madera_dfc_put(struct snd_kcontrol *kcontrol,
 		   struct snd_ctl_elem_value *ucontrol)
 {
@@ -2175,7 +2376,10 @@ int madera_dfc_put(struct snd_kcontrol *kcontrol,
 
 	snd_soc_dapm_mutex_lock(dapm);
 
-	val = snd_soc_component_read(component, reg);
+	ret = snd_soc_component_read(component, reg, &val);
+	if (ret)
+		goto exit;
+
 	if (val & MADERA_DFC1_ENA) {
 		ret = -EBUSY;
 		dev_err(component->dev, "Can't change mode on an active DFC\n");
@@ -2205,7 +2409,9 @@ int madera_lp_mode_put(struct snd_kcontrol *kcontrol,
 	snd_soc_dapm_mutex_lock(dapm);
 
 	/* Cannot change lp mode on an active input */
-	val = snd_soc_component_read(component, MADERA_INPUT_ENABLES);
+	ret = snd_soc_component_read(component, MADERA_INPUT_ENABLES, &val);
+	if (ret)
+		goto exit;
 	mask = (mc->reg - MADERA_ADC_DIGITAL_VOLUME_1L) / 4;
 	mask ^= 0x1; /* Flip bottom bit for channel order */
 
@@ -2268,6 +2474,7 @@ int madera_in_ev(struct snd_soc_dapm_widget *w, struct snd_kcontrol *kcontrol,
 	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
 	struct madera_priv *priv = snd_soc_component_get_drvdata(component);
 	unsigned int reg, val;
+	int ret;
 
 	if (w->shift % 2)
 		reg = MADERA_ADC_DIGITAL_VOLUME_1L + ((w->shift / 2) * 8);
@@ -2296,8 +2503,9 @@ int madera_in_ev(struct snd_soc_dapm_widget *w, struct snd_kcontrol *kcontrol,
 		break;
 	case SND_SOC_DAPM_POST_PMD:
 		/* Disable volume updates if no inputs are enabled */
-		val = snd_soc_component_read(component, MADERA_INPUT_ENABLES);
-		if (!val)
+		ret = snd_soc_component_read(component, MADERA_INPUT_ENABLES,
+					     &val);
+		if (!ret && !val)
 			madera_in_set_vu(priv, false);
 		break;
 	default:
@@ -2307,6 +2515,16 @@ int madera_in_ev(struct snd_soc_dapm_widget *w, struct snd_kcontrol *kcontrol,
 	return 0;
 }
 EXPORT_SYMBOL_GPL(madera_in_ev);
+
+static void madera_sleep(unsigned int delay)
+{
+	if (delay < 20) {
+		delay *= 1000;
+		usleep_range(delay, delay + 500);
+	} else {
+		msleep(delay);
+	}
+}
 
 int madera_out_ev(struct snd_soc_dapm_widget *w,
 		  struct snd_kcontrol *kcontrol, int event)
@@ -2322,10 +2540,10 @@ int madera_out_ev(struct snd_soc_dapm_widget *w,
 	case CS42L92:
 	case CS47L92:
 	case CS47L93:
-		out_up_delay = 6000;
+		out_up_delay = 6;
 		break;
 	default:
-		out_up_delay = 17000;
+		out_up_delay = 17;
 		break;
 	}
 
@@ -2356,7 +2574,7 @@ int madera_out_ev(struct snd_soc_dapm_widget *w,
 		case MADERA_OUT3R_ENA_SHIFT:
 			priv->out_up_pending--;
 			if (!priv->out_up_pending) {
-				fsleep(priv->out_up_delay);
+				madera_sleep(priv->out_up_delay);
 				priv->out_up_delay = 0;
 			}
 			break;
@@ -2375,7 +2593,7 @@ int madera_out_ev(struct snd_soc_dapm_widget *w,
 		case MADERA_OUT3L_ENA_SHIFT:
 		case MADERA_OUT3R_ENA_SHIFT:
 			priv->out_down_pending++;
-			priv->out_down_delay += 1000;
+			priv->out_down_delay++;
 			break;
 		default:
 			break;
@@ -2392,7 +2610,7 @@ int madera_out_ev(struct snd_soc_dapm_widget *w,
 		case MADERA_OUT3R_ENA_SHIFT:
 			priv->out_down_pending--;
 			if (!priv->out_down_pending) {
-				fsleep(priv->out_down_delay);
+				madera_sleep(priv->out_down_delay);
 				priv->out_down_delay = 0;
 			}
 			break;
@@ -3025,11 +3243,11 @@ static int madera_hw_params_rate(struct snd_pcm_substream *substream,
 		tar = 2 << MADERA_AIF1_RATE_SHIFT;
 		break;
 	case MADERA_CLK_ASYNCCLK_1:
-		reg = MADERA_ASYNC_SAMPLE_RATE_1;
+		reg = MADERA_ASYNC_SAMPLE_RATE_1,
 		tar = 8 << MADERA_AIF1_RATE_SHIFT;
 		break;
 	case MADERA_CLK_ASYNCCLK_2:
-		reg = MADERA_ASYNC_SAMPLE_RATE_2;
+		reg = MADERA_ASYNC_SAMPLE_RATE_2,
 		tar = 9 << MADERA_AIF1_RATE_SHIFT;
 		break;
 	default:
@@ -3077,16 +3295,26 @@ static int madera_aif_cfg_changed(struct snd_soc_component *component,
 				  int base, int bclk, int lrclk, int frame)
 {
 	unsigned int val;
+	int ret;
 
-	val = snd_soc_component_read(component, base + MADERA_AIF_BCLK_CTRL);
+	ret = snd_soc_component_read(component, base + MADERA_AIF_BCLK_CTRL,
+				     &val);
+	if (ret)
+		return ret;
 	if (bclk != (val & MADERA_AIF1_BCLK_FREQ_MASK))
 		return 1;
 
-	val = snd_soc_component_read(component, base + MADERA_AIF_RX_BCLK_RATE);
+	ret = snd_soc_component_read(component, base + MADERA_AIF_RX_BCLK_RATE,
+				     &val);
+	if (ret)
+		return ret;
 	if (lrclk != (val & MADERA_AIF1RX_BCPF_MASK))
 		return 1;
 
-	val = snd_soc_component_read(component, base + MADERA_AIF_FRAME_CTRL_1);
+	ret = snd_soc_component_read(component, base + MADERA_AIF_FRAME_CTRL_1,
+				     &val);
+	if (ret)
+		return ret;
 	if (frame != (val & (MADERA_AIF1TX_WL_MASK |
 			     MADERA_AIF1TX_SLOT_LEN_MASK)))
 		return 1;
@@ -3142,7 +3370,10 @@ static int madera_hw_params(struct snd_pcm_substream *substream,
 	}
 
 	/* Force multiple of 2 channels for I2S mode */
-	val = snd_soc_component_read(component, base + MADERA_AIF_FORMAT);
+	ret = snd_soc_component_read(component, base + MADERA_AIF_FORMAT, &val);
+	if (ret)
+		return ret;
+
 	val &= MADERA_AIF1_FMT_MASK;
 	if ((channels & 1) && val == MADERA_FMT_I2S_MODE) {
 		madera_aif_dbg(dai, "Forcing stereo mode\n");
@@ -3256,7 +3487,7 @@ static int madera_dai_set_sysclk(struct snd_soc_dai *dai,
 	if (is_sync == madera_is_syncclk(dai_priv->clk))
 		return 0;
 
-	if (snd_soc_dai_active(dai)) {
+	if (dai->active) {
 		dev_err(component->dev, "Can't change clock on active DAI %d\n",
 			dai->id);
 		return -EBUSY;
@@ -3374,6 +3605,45 @@ const struct snd_soc_dai_ops madera_simple_dai_ops = {
 	.set_sysclk = &madera_dai_set_sysclk,
 };
 EXPORT_SYMBOL_GPL(madera_simple_dai_ops);
+
+/*
+ * The SLIMbus DAIs (slim1 and slim2 on cs47l35) also record the stream
+ * format, which madera-slimbus.c uses when it sets up the data channels.
+ */
+static int madera_slim_hw_params(struct snd_pcm_substream *substream,
+				 struct snd_pcm_hw_params *params,
+				 struct snd_soc_dai *dai)
+{
+	struct madera_priv *priv = snd_soc_component_get_drvdata(dai->component);
+	u32 width = snd_pcm_format_width(params_format(params));
+
+	/* The SLIMbus interface does not do 8-bit samples */
+	if (width < 16)
+		width = 16;
+
+	switch (dai->id) {
+	case 4:
+		priv->rx1_sampleszbits = width;
+		priv->rx1_samplerate = params_rate(params);
+		break;
+	case 5:
+		priv->rx2_sampleszbits = width;
+		priv->rx2_samplerate = params_rate(params);
+		break;
+	default:
+		break;
+	}
+
+	return madera_hw_params_rate(substream, params, dai);
+}
+
+const struct snd_soc_dai_ops madera_slim_dai_ops = {
+	.hw_params = &madera_slim_hw_params,
+	.set_sysclk = &madera_dai_set_sysclk,
+	.set_channel_map = &madera_set_channel_map,
+	.get_channel_map = &madera_get_channel_map,
+};
+EXPORT_SYMBOL_GPL(madera_slim_dai_ops);
 
 int madera_init_dai(struct madera_priv *priv, int id)
 {
@@ -3859,13 +4129,13 @@ static int madera_set_fll_clks_reg(struct madera_fll *fll, bool ena,
 
 	switch (src) {
 	case MADERA_FLL_SRC_MCLK1:
-		clk = madera->mclk[MADERA_MCLK1].clk;
+		clk = madera->mclk[MADERA_MCLK1];
 		break;
 	case MADERA_FLL_SRC_MCLK2:
-		clk = madera->mclk[MADERA_MCLK2].clk;
+		clk = madera->mclk[MADERA_MCLK2];
 		break;
 	case MADERA_FLL_SRC_MCLK3:
-		clk = madera->mclk[MADERA_MCLK3].clk;
+		clk = madera->mclk[MADERA_MCLK3];
 		break;
 	default:
 		return 0;
@@ -3884,7 +4154,7 @@ static inline int madera_set_fll_clks(struct madera_fll *fll, int base, bool ena
 	return madera_set_fll_clks_reg(fll, ena,
 				       base + MADERA_FLL_CONTROL_6_OFFS,
 				       MADERA_FLL1_REFCLK_SRC_MASK,
-				       MADERA_FLL1_REFCLK_SRC_SHIFT);
+				       MADERA_FLL1_REFCLK_DIV_SHIFT);
 }
 
 static inline int madera_set_fllao_clks(struct madera_fll *fll, int base, bool ena)
