@@ -163,7 +163,7 @@ struct snd_soc_dapm_context;
  * @irq_dev:		the irqchip child driver device
  * @irq_data:		pointer to irqchip data for the child irqchip driver
  * @irq:		host irq number from SPI or I2C configuration
- * @mclk:		Structure holding clock supplies
+ * @mclk:		pointers to clock supplies
  * @out_clamp:		indicates output clamp state for each analogue output
  * @out_shorted:	indicates short circuit state for each analogue output
  * @hp_ena:		bitflags of enable state for the headphone outputs
@@ -186,7 +186,6 @@ struct madera {
 	struct regulator_bulk_data core_supplies[MADERA_MAX_CORE_SUPPLIES];
 	struct regulator *dcvdd;
 	bool internal_dcvdd;
-	bool reset_errata;
 
 	struct madera_pdata pdata;
 
@@ -194,16 +193,19 @@ struct madera {
 	struct regmap_irq_chip_data *irq_data;
 	int irq;
 
-	struct clk_bulk_data mclk[MADERA_NUM_MCLK];
+	struct clk *mclk[MADERA_NUM_MCLK];
 
 	unsigned int num_micbias;
 	unsigned int num_childbias[MADERA_MAX_MICBIAS];
 
+	unsigned int out_clamp[MADERA_MAX_OUTPUT];
+	unsigned int out_shorted[MADERA_MAX_OUTPUT];
+	unsigned int hp_ena;
+	unsigned int ep_sel;
+	unsigned int hp_impedance_x100[MADERA_MAX_ACCESSORY];
+
 	struct snd_soc_dapm_context *dapm;
 	struct mutex dapm_ptr_lock;
-	unsigned int hp_ena;
-	bool out_clamp[MADERA_MAX_HP_OUTPUT];
-	bool out_shorted[MADERA_MAX_HP_OUTPUT];
 
 	struct blocking_notifier_head notifier;
 };

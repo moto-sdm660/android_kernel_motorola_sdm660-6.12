@@ -8,16 +8,18 @@
 #include <linux/device.h>
 #include <linux/delay.h>
 #include <linux/err.h>
-#include <linux/gpio/consumer.h>
+#include <linux/gpio.h>
 #include <linux/mfd/core.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/notifier.h>
 #include <linux/of.h>
+#include <linux/of_gpio.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
+#include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
 #include <linux/regulator/of_regulator.h>
 
@@ -37,19 +39,13 @@
 #define MADERA_RESET_MIN_US	2000
 #define MADERA_RESET_MAX_US	3000
 
-#define ERRATA_DCVDD_MIN_US	10000
-#define ERRATA_DCVDD_MAX_US	15000
-
 static const char * const madera_core_supplies[] = {
 	"AVDD",
 	"DBVDD1",
 };
 
 static const struct mfd_cell madera_ldo1_devs[] = {
-	{
-		.name = "madera-ldo1",
-		.level = MFD_DEP_LEVEL_HIGH,
-	},
+	{ .name = "madera-ldo1", },
 };
 
 static const char * const cs47l15_supplies[] = {
@@ -293,8 +289,7 @@ static int __maybe_unused madera_runtime_resume(struct device *dev)
 
 	dev_dbg(dev, "Leaving sleep mode\n");
 
-	if (!madera->reset_errata)
-		madera_enable_hard_reset(madera);
+	madera_enable_hard_reset(madera);
 
 	ret = regulator_enable(madera->dcvdd);
 	if (ret) {
@@ -305,12 +300,9 @@ static int __maybe_unused madera_runtime_resume(struct device *dev)
 	regcache_cache_only(madera->regmap, false);
 	regcache_cache_only(madera->regmap_32bit, false);
 
-	if (madera->reset_errata)
-		usleep_range(ERRATA_DCVDD_MIN_US, ERRATA_DCVDD_MAX_US);
-	else
-		madera_disable_hard_reset(madera);
+	madera_disable_hard_reset(madera);
 
-	if (!madera->pdata.reset || madera->reset_errata) {
+	if (!madera->pdata.reset) {
 		ret = madera_wait_for_boot(madera);
 		if (ret)
 			goto err;
@@ -389,14 +381,19 @@ EXPORT_SYMBOL_GPL(madera_of_match);
 static int madera_get_reset_gpio(struct madera *madera)
 {
 	struct gpio_desc *reset;
+	int ret;
 
 	if (madera->pdata.reset)
 		return 0;
 
 	reset = devm_gpiod_get_optional(madera->dev, "reset", GPIOD_OUT_LOW);
-	if (IS_ERR(reset))
-		return dev_err_probe(madera->dev, PTR_ERR(reset),
-				"Failed to request /RESET");
+	if (IS_ERR(reset)) {
+		ret = PTR_ERR(reset);
+		if (ret != -EPROBE_DEFER)
+			dev_err(madera->dev, "Failed to request /RESET: %d\n",
+				ret);
+		return ret;
+	}
 
 	/*
 	 * A hard reset is needed for full reset of the chip. We allow running
@@ -451,12 +448,149 @@ static void madera_set_micbias_info(struct madera *madera)
 	}
 }
 
+static void madera_prop_get_micbias_child(struct madera *madera,
+					 const char *name,
+					 struct madera_micbias_pin_pdata *pdata)
+{
+	struct device_node *np;
+	struct regulator_desc desc = { };
+
+	np = of_get_child_by_name(madera->dev->of_node, name);
+	if (!np)
+		return;
+
+	desc.name = name;
+	pdata->init_data = of_get_regulator_init_data(madera->dev, np, &desc);
+	of_property_read_u32(np, "regulator-active-discharge",
+			     &pdata->active_discharge);
+}
+
+static void madera_prop_get_micbias_gen(struct madera *madera,
+				       const char *name,
+				       struct madera_micbias_pdata *pdata)
+{
+	struct device_node *np;
+	struct regulator_desc desc = { };
+
+	np = of_get_child_by_name(madera->dev->of_node, name);
+	if (!np)
+		return;
+
+	desc.name = name;
+	pdata->init_data = of_get_regulator_init_data(madera->dev, np, &desc);
+	pdata->ext_cap = of_property_read_bool(np, "cirrus,ext-cap");
+	of_property_read_u32(np, "regulator-active-discharge",
+			     &pdata->active_discharge);
+}
+
+static void madera_prop_get_micbias(struct madera *madera)
+{
+	struct madera_micbias_pdata *pdata;
+	char name[10];
+	int i, child;
+
+	for (i = madera->num_micbias - 1; i >= 0; --i) {
+		pdata = &madera->pdata.micbias[i];
+
+		snprintf(name, sizeof(name), "MICBIAS%d", i + 1);
+		madera_prop_get_micbias_gen(madera, name, pdata);
+
+		child = madera->num_childbias[i] - 1;
+		for (; child >= 0; --child) {
+			snprintf(name, sizeof(name), "MICBIAS%d%c",
+				 i + 1, 'A' + child);
+			madera_prop_get_micbias_child(madera, name,
+						     &pdata->pin[child]);
+		}
+	}
+}
+
+static void madera_configure_micbias(struct madera *madera)
+{
+	struct madera_micbias_pdata *pdata;
+	struct regulator_init_data *init_data;
+	unsigned int val, mask, reg;
+	int i, child, ret;
+
+	for (i = 0; i < madera->num_micbias; ++i) {
+		pdata = &madera->pdata.micbias[i];
+
+		/* Configure the child micbias pins */
+		val = 0;
+		mask = 0;
+
+		for (child = 0; child < madera->num_childbias[i]; ++child) {
+			if (!pdata->pin[child].init_data)
+				continue;
+
+			mask |= MADERA_MICB1A_DISCH << (child * 4);
+			if (pdata->pin[child].active_discharge)
+				val |= MADERA_MICB1A_DISCH << (child * 4);
+		}
+
+		if (mask) {
+			reg = MADERA_MIC_BIAS_CTRL_5 + (i * 2);
+			ret = regmap_update_bits(madera->regmap, reg, mask, val);
+			if (ret)
+				dev_warn(madera->dev,
+					 "Failed to write 0x%x (%d)\n",
+					 reg, ret);
+
+			dev_dbg(madera->dev,
+				"Set MICBIAS_CTRL%d mask=0x%x val=0x%x\n",
+				i + 5, mask, val);
+		}
+
+		/* configure the parent */
+		init_data = pdata->init_data;
+		if (!init_data)
+			continue;
+
+		mask = MADERA_MICB1_LVL_MASK | MADERA_MICB1_EXT_CAP |
+			MADERA_MICB1_BYPASS | MADERA_MICB1_RATE;
+
+		if (!init_data->constraints.max_uV)
+			init_data->constraints.max_uV = 2800000;
+
+		val = (init_data->constraints.max_uV - 1500000) / 100000;
+		val <<= MADERA_MICB1_LVL_SHIFT;
+
+		if (pdata->ext_cap)
+			val |= MADERA_MICB1_EXT_CAP;
+
+		/* if no child biases the discharge is set in the parent */
+		if (madera->num_childbias[i] == 0) {
+			mask |= MADERA_MICB1_DISCH;
+
+			if (pdata->active_discharge)
+				val |= MADERA_MICB1_DISCH;
+		}
+
+		if (init_data->constraints.soft_start)
+			val |= MADERA_MICB1_RATE;
+
+		if (init_data->constraints.valid_ops_mask &
+		    REGULATOR_CHANGE_BYPASS)
+			val |= MADERA_MICB1_BYPASS;
+
+		reg = MADERA_MIC_BIAS_CTRL_1 + i;
+		ret = regmap_update_bits(madera->regmap, reg, mask, val);
+		if (ret)
+			dev_warn(madera->dev, "Failed to write 0x%x (%d)\n",
+				 reg, ret);
+
+		dev_dbg(madera->dev, "Set MICBIAS_CTRL%d mask=0x%x val=0x%x\n",
+			i + 1, mask, val);
+	}
+}
+
 int madera_dev_init(struct madera *madera)
 {
+	static const char * const mclk_name[] = { "mclk1", "mclk2", "mclk3" };
 	struct device *dev = madera->dev;
 	unsigned int hwid;
 	int (*patch_fn)(struct madera *) = NULL;
-	const struct mfd_cell *mfd_devs = NULL;
+	const struct mfd_cell *mfd_devs;
 	int n_devs = 0;
 	int i, ret;
 
@@ -465,6 +599,7 @@ int madera_dev_init(struct madera *madera)
 	mutex_init(&madera->dapm_ptr_lock);
 
 	madera_set_micbias_info(madera);
+	madera_prop_get_micbias(madera);
 
 	/*
 	 * We need writable hw config info that all children can share.
@@ -475,19 +610,22 @@ int madera_dev_init(struct madera *madera)
 		       sizeof(madera->pdata));
 	}
 
-	madera->mclk[MADERA_MCLK1].id = "mclk1";
-	madera->mclk[MADERA_MCLK2].id = "mclk2";
-	madera->mclk[MADERA_MCLK3].id = "mclk3";
-
-	ret = devm_clk_bulk_get_optional(madera->dev, ARRAY_SIZE(madera->mclk),
-					 madera->mclk);
-	if (ret) {
-		dev_err(madera->dev, "Failed to get clocks: %d\n", ret);
-		return ret;
+	BUILD_BUG_ON(ARRAY_SIZE(madera->mclk) != ARRAY_SIZE(mclk_name));
+	for (i = 0; i < ARRAY_SIZE(madera->mclk); i++) {
+		madera->mclk[i] = devm_clk_get(madera->dev, mclk_name[i]);
+		if (IS_ERR(madera->mclk[i])) {
+			ret = PTR_ERR(madera->mclk[i]);
+			if (ret != -ENOENT) {
+				dev_warn(madera->dev,
+					 "Failed to get clocks: %d\n", ret);
+				return ret;
+			}
+			madera->mclk[i] = NULL;
+		}
 	}
 
 	/* Not using devm_clk_get to prevent breakage of existing DTs */
-	if (!madera->mclk[MADERA_MCLK2].clk)
+	if (!madera->mclk[MADERA_MCLK2])
 		dev_warn(madera->dev, "Missing MCLK2, requires 32kHz clock\n");
 
 	ret = madera_get_reset_gpio(madera);
@@ -509,8 +647,6 @@ int madera_dev_init(struct madera *madera)
 	 */
 	switch (madera->type) {
 	case CS47L15:
-		madera->reset_errata = true;
-		break;
 	case CS47L35:
 	case CS47L90:
 	case CS47L91:
@@ -561,19 +697,13 @@ int madera_dev_init(struct madera *madera)
 		goto err_dcvdd;
 	}
 
-	if (madera->reset_errata)
-		madera_disable_hard_reset(madera);
-
 	ret = regulator_enable(madera->dcvdd);
 	if (ret) {
 		dev_err(dev, "Failed to enable DCVDD: %d\n", ret);
 		goto err_enable;
 	}
 
-	if (madera->reset_errata)
-		usleep_range(ERRATA_DCVDD_MIN_US, ERRATA_DCVDD_MAX_US);
-	else
-		madera_disable_hard_reset(madera);
+	madera_disable_hard_reset(madera);
 
 	regcache_cache_only(madera->regmap, false);
 	regcache_cache_only(madera->regmap_32bit, false);
@@ -599,7 +729,7 @@ int madera_dev_init(struct madera *madera)
 		if (IS_ENABLED(CONFIG_MFD_CS47L15)) {
 			switch (madera->type) {
 			case CS47L15:
-				patch_fn = &cs47l15_patch;
+				patch_fn = cs47l15_patch;
 				mfd_devs = cs47l15_devs;
 				n_devs = ARRAY_SIZE(cs47l15_devs);
 				break;
@@ -670,7 +800,7 @@ int madera_dev_init(struct madera *madera)
 		goto err_reset;
 	}
 
-	if (!n_devs || !mfd_devs) {
+	if (!n_devs) {
 		dev_err(madera->dev, "Device ID 0x%x not a %s\n", hwid,
 			madera->type_name);
 		ret = -ENODEV;
@@ -681,7 +811,7 @@ int madera_dev_init(struct madera *madera)
 	 * It looks like a device we support. If we don't have a hard reset
 	 * we can now attempt a soft reset.
 	 */
-	if (!madera->pdata.reset || madera->reset_errata) {
+	if (!madera->pdata.reset) {
 		ret = madera_soft_reset(madera);
 		if (ret)
 			goto err_reset;
@@ -714,7 +844,7 @@ int madera_dev_init(struct madera *madera)
 	}
 
 	/* Init 32k clock sourced from MCLK2 */
-	ret = clk_prepare_enable(madera->mclk[MADERA_MCLK2].clk);
+	ret = clk_prepare_enable(madera->mclk[MADERA_MCLK2]);
 	if (ret) {
 		dev_err(madera->dev, "Failed to enable 32k clock: %d\n", ret);
 		goto err_reset;
@@ -728,6 +858,8 @@ int madera_dev_init(struct madera *madera)
 		dev_err(madera->dev, "Failed to init 32k clock: %d\n", ret);
 		goto err_clock;
 	}
+
+	madera_configure_micbias(madera);
 
 	pm_runtime_set_active(madera->dev);
 	pm_runtime_enable(madera->dev);
@@ -748,7 +880,7 @@ int madera_dev_init(struct madera *madera)
 err_pm_runtime:
 	pm_runtime_disable(madera->dev);
 err_clock:
-	clk_disable_unprepare(madera->mclk[MADERA_MCLK2].clk);
+	clk_disable_unprepare(madera->mclk[MADERA_MCLK2]);
 err_reset:
 	madera_enable_hard_reset(madera);
 	regulator_disable(madera->dcvdd);
@@ -775,15 +907,15 @@ int madera_dev_exit(struct madera *madera)
 
 	pm_runtime_disable(madera->dev);
 
-	regulator_disable(madera->dcvdd);
-	regulator_put(madera->dcvdd);
-
-	mfd_remove_devices_late(madera->dev);
+	if (!madera->internal_dcvdd) {
+		regulator_disable(madera->dcvdd);
+		regulator_put(madera->dcvdd);
+	}
 
 	pm_runtime_set_suspended(madera->dev);
 	pm_runtime_put_noidle(madera->dev);
 
-	clk_disable_unprepare(madera->mclk[MADERA_MCLK2].clk);
+	clk_disable_unprepare(madera->mclk[MADERA_MCLK2]);
 
 	madera_enable_hard_reset(madera);
 
