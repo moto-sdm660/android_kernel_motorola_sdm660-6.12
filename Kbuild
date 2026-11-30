@@ -93,6 +93,7 @@ obj-$(CONFIG_RUST)	+= rust/
 obj-y			+= $(ARCH_LIB)
 obj-y			+= drivers/
 obj-y			+= sound/
+obj-$(CONFIG_SND_SOC_TECHPACK_SDM660)	+= techpack/audio/
 obj-$(CONFIG_SAMPLES)	+= samples/
 obj-$(CONFIG_NET)	+= net/
 obj-y			+= virt/
