@@ -35,3 +35,20 @@ config SLIM_QCOM_NGD_CTRL
 	  interface, and communicating with master component residing on ADSP
 	  for bandwidth and data-channel management.
 endif
+
+config SLIMBUS_MSM_LEGACY
+	bool "msm-4.x SLIMbus framework"
+	depends on HAS_IOMEM && !SLIMBUS
+	help
+	  The msm-4.19 SLIMbus framework (slim_define_ch() and friends) for
+	  drivers ported from msm-4.19: the audio techpack, the Madera
+	  SLIMbus interface and the WCN3990 Bluetooth audio. Not compatible
+	  with the mainline SLIMbus framework.
+
+config SLIMBUS_MSM_NGD
+	tristate "QTI Slimbus Satellite Component (msm-4.19)"
+	depends on SLIMBUS_MSM_LEGACY && SPS
+	help
+	  The msm-4.19 SLIMbus satellite controller: talks to the slaves
+	  over the bus and to the master component on the ADSP for bandwidth
+	  and data-channel management.
