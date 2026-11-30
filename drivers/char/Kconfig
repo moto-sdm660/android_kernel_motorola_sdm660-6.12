@@ -422,4 +422,12 @@ config ADI
 	  and SSM (Silicon Secured Memory).  Intended consumers of this
 	  driver include crash and makedumpfile.
 
+config MSM_ADSPRPC
+	tristate "QTI FastRPC driver"
+	depends on RPMSG
+	help
+	  Provides a communication mechanism that allows clients to make remote
+	  method invocations across processor boundary to applications/compute
+	  DSP processor (the msm-4.19 /dev/adsprpc-smd ABI).
+
 endmenu
