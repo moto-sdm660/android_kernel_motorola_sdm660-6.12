@@ -227,6 +227,18 @@ static struct dma_buf *ion_compat_alloc(size_t len, u32 heap_id_mask, u32 flags)
 	return dmabuf;
 }
 
+/*
+ * The msm-4.19 in-kernel ION allocation API, for drivers ported from it
+ * (the audio techpack's msm_audio_ion): a dma-buf from the heaps the msm
+ * heap ids map to.
+ */
+struct dma_buf *ion_alloc(size_t len, unsigned int heap_id_mask,
+			  unsigned int flags)
+{
+	return ion_compat_alloc(len, heap_id_mask, flags);
+}
+EXPORT_SYMBOL_GPL(ion_alloc);
+
 static int ion_compat_alloc_fd(size_t len, u32 heap_id_mask, u32 flags)
 {
 	struct dma_buf *dmabuf;
