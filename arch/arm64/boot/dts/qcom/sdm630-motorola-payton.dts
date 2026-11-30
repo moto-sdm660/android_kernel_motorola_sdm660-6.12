@@ -1364,3 +1364,5 @@ soc {
 		power-source = <1>;
 	};
 };
+
+#include "sdm630-payton-audio.dtsi"
