@@ -155,7 +155,9 @@ int snd_card_rw_proc_new(struct snd_card *card, const char *name,
 				       struct snd_info_buffer *buffer));
 
 int snd_info_check_reserved_words(const char *str);
-
+struct snd_info_entry *snd_info_create_subdir(struct module *mod,
+					      const char *name,
+					      struct snd_info_entry *parent);
 #else
 
 #define snd_seq_root NULL
@@ -193,7 +195,9 @@ static inline int snd_card_rw_proc_new(struct snd_card *card, const char *name,
 	return 0;
 }
 static inline int snd_info_check_reserved_words(const char *str) { return 1; }
-
+static inline struct snd_info_entry *snd_info_create_subdir(
+				struct module *mod, const char *name,
+				struct snd_info_entry *parent) { return NULL; }
 #endif
 
 /**

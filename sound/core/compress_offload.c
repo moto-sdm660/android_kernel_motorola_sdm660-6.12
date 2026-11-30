@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: GPL-2.0-only
 /*
  *  compress_core.c - compress offload core
  *
@@ -7,7 +6,21 @@
  *		Pierre-Louis Bossart <pierre-louis.bossart@linux.intel.com>
  *  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; version 2 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful, but
+ *  WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ *  General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License along
+ *  with this program; if not, write to the Free Software Foundation, Inc.,
+ *  59 Temple Place, Suite 330, Boston, MA 02111-1307 USA.
+ *
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ *
  */
 #define FORMAT(fmt) "%s: %d: " fmt, __func__, __LINE__
 #define pr_fmt(fmt) KBUILD_MODNAME ": " FORMAT(fmt)
@@ -24,7 +37,6 @@
 #include <linux/types.h>
 #include <linux/uio.h>
 #include <linux/uaccess.h>
-#include <linux/dma-buf.h>
 #include <linux/module.h>
 #include <linux/compat.h>
 #include <sound/core.h>
@@ -47,12 +59,6 @@ struct snd_compr_file {
 };
 
 static void error_delayed_work(struct work_struct *work);
-
-#if IS_ENABLED(CONFIG_SND_COMPRESS_ACCEL)
-static void snd_compr_task_free_all(struct snd_compr_stream *stream);
-#else
-static inline void snd_compr_task_free_all(struct snd_compr_stream *stream) { }
-#endif
 
 /*
  * a note on stream states used:
@@ -85,8 +91,6 @@ static int snd_compr_open(struct inode *inode, struct file *f)
 		dirn = SND_COMPRESS_PLAYBACK;
 	else if ((f->f_flags & O_ACCMODE) == O_RDONLY)
 		dirn = SND_COMPRESS_CAPTURE;
-	else if ((f->f_flags & O_ACCMODE) == O_RDWR)
-		dirn = SND_COMPRESS_ACCEL;
 	else
 		return -EINVAL;
 
@@ -127,13 +131,11 @@ static int snd_compr_open(struct inode *inode, struct file *f)
 	}
 	runtime->state = SNDRV_PCM_STATE_OPEN;
 	init_waitqueue_head(&runtime->sleep);
-#if IS_ENABLED(CONFIG_SND_COMPRESS_ACCEL)
-	INIT_LIST_HEAD(&runtime->tasks);
-#endif
 	data->stream.runtime = runtime;
 	f->private_data = (void *)data;
-	scoped_guard(mutex, &compr->lock)
-		ret = compr->ops->open(&data->stream);
+	mutex_lock(&compr->lock);
+	ret = compr->ops->open(&data->stream);
+	mutex_unlock(&compr->lock);
 	if (ret) {
 		kfree(runtime);
 		kfree(data);
@@ -159,11 +161,8 @@ static int snd_compr_free(struct inode *inode, struct file *f)
 		break;
 	}
 
-	snd_compr_task_free_all(&data->stream);
-
 	data->stream.ops->free(&data->stream);
-	if (!data->stream.runtime->dma_buffer_p)
-		kfree(data->stream.runtime->buffer);
+	kfree(data->stream.runtime->buffer);
 	kfree(data->stream.runtime);
 	kfree(data);
 	return 0;
@@ -172,10 +171,13 @@ static int snd_compr_free(struct inode *inode, struct file *f)
 static int snd_compr_update_tstamp(struct snd_compr_stream *stream,
 		struct snd_compr_tstamp *tstamp)
 {
+	int err = 0;
 	if (!stream->ops->pointer)
 		return -ENOTSUPP;
-	stream->ops->pointer(stream, tstamp);
-	pr_debug("dsp consumed till %d total %d bytes\n",
+	err = stream->ops->pointer(stream, tstamp);
+	if (err)
+		return err;
+	pr_debug("dsp consumed till %d total %llu bytes\n",
 		tstamp->byte_offset, tstamp->copied_total);
 	if (stream->direction == SND_COMPRESS_PLAYBACK)
 		stream->runtime->total_bytes_transferred = tstamp->copied_total;
@@ -233,9 +235,6 @@ snd_compr_ioctl_avail(struct snd_compr_stream *stream, unsigned long arg)
 	struct snd_compr_avail ioctl_avail;
 	size_t avail;
 
-	if (stream->direction == SND_COMPRESS_ACCEL)
-		return -EBADFD;
-
 	avail = snd_compr_calc_avail(stream, &ioctl_avail);
 	ioctl_avail.avail = avail;
 
@@ -267,8 +266,8 @@ static int snd_compr_write_data(struct snd_compr_stream *stream,
 		      (app_pointer * runtime->buffer_size);
 
 	dstn = runtime->buffer + app_pointer;
-	pr_debug("copying %ld at %lld\n",
-			(unsigned long)count, app_pointer);
+	pr_debug("copying %zu at %lld\n",
+			count, app_pointer);
 	if (count < runtime->buffer_size - app_pointer) {
 		if (copy_from_user(dstn, buf, count))
 			return -EFAULT;
@@ -297,21 +296,20 @@ static ssize_t snd_compr_write(struct file *f, const char __user *buf,
 		return -EFAULT;
 
 	stream = &data->stream;
-	if (stream->direction == SND_COMPRESS_ACCEL)
-		return -EBADFD;
-	guard(mutex)(&stream->device->lock);
-	/* write is allowed when stream is running or has been setup */
+	mutex_lock(&stream->device->lock);
+	/* write is allowed when stream is running or has been steup */
 	switch (stream->runtime->state) {
 	case SNDRV_PCM_STATE_SETUP:
 	case SNDRV_PCM_STATE_PREPARED:
 	case SNDRV_PCM_STATE_RUNNING:
 		break;
 	default:
+		mutex_unlock(&stream->device->lock);
 		return -EBADFD;
 	}
 
 	avail = snd_compr_get_avail(stream);
-	pr_debug("avail returned %ld\n", (unsigned long)avail);
+	pr_debug("avail returned %zu\n", avail);
 	/* calculate how much we can write to buffer */
 	if (avail > count)
 		avail = count;
@@ -332,6 +330,7 @@ static ssize_t snd_compr_write(struct file *f, const char __user *buf,
 		pr_debug("stream prepared, Houston we are good to go\n");
 	}
 
+	mutex_unlock(&stream->device->lock);
 	return retval;
 }
 
@@ -348,9 +347,7 @@ static ssize_t snd_compr_read(struct file *f, char __user *buf,
 		return -EFAULT;
 
 	stream = &data->stream;
-	if (stream->direction == SND_COMPRESS_ACCEL)
-		return -EBADFD;
-	guard(mutex)(&stream->device->lock);
+	mutex_lock(&stream->device->lock);
 
 	/* read is allowed when stream is running, paused, draining and setup
 	 * (yes setup is state which we transition to after stop, so if user
@@ -361,24 +358,30 @@ static ssize_t snd_compr_read(struct file *f, char __user *buf,
 	case SNDRV_PCM_STATE_PREPARED:
 	case SNDRV_PCM_STATE_SUSPENDED:
 	case SNDRV_PCM_STATE_DISCONNECTED:
-		return -EBADFD;
+		retval = -EBADFD;
+		goto out;
 	case SNDRV_PCM_STATE_XRUN:
-		return -EPIPE;
+		retval = -EPIPE;
+		goto out;
 	}
 
 	avail = snd_compr_get_avail(stream);
-	pr_debug("avail returned %ld\n", (unsigned long)avail);
+	pr_debug("avail returned %zu\n", avail);
 	/* calculate how much we can read from buffer */
 	if (avail > count)
 		avail = count;
 
-	if (stream->ops->copy)
+	if (stream->ops->copy) {
 		retval = stream->ops->copy(stream, buf, avail);
-	else
-		return -ENXIO;
+	} else {
+		retval = -ENXIO;
+		goto out;
+	}
 	if (retval > 0)
 		stream->runtime->total_bytes_transferred += retval;
 
+out:
+	mutex_unlock(&stream->device->lock);
 	return retval;
 }
 
@@ -399,7 +402,6 @@ static __poll_t snd_compr_poll(struct file *f, poll_table *wait)
 {
 	struct snd_compr_file *data = f->private_data;
 	struct snd_compr_stream *stream;
-	struct snd_compr_runtime *runtime;
 	size_t avail;
 	__poll_t retval = 0;
 
@@ -407,55 +409,43 @@ static __poll_t snd_compr_poll(struct file *f, poll_table *wait)
 		return EPOLLERR;
 
 	stream = &data->stream;
-	runtime = stream->runtime;
 
-	guard(mutex)(&stream->device->lock);
+	mutex_lock(&stream->device->lock);
 
-	switch (runtime->state) {
+	switch (stream->runtime->state) {
 	case SNDRV_PCM_STATE_OPEN:
 	case SNDRV_PCM_STATE_XRUN:
-		return snd_compr_get_poll(stream) | EPOLLERR;
+		retval = snd_compr_get_poll(stream) | EPOLLERR;
+		goto out;
 	default:
 		break;
 	}
 
-	poll_wait(f, &runtime->sleep, wait);
-
-#if IS_ENABLED(CONFIG_SND_COMPRESS_ACCEL)
-	if (stream->direction == SND_COMPRESS_ACCEL) {
-		struct snd_compr_task_runtime *task;
-		if (runtime->fragments > runtime->active_tasks)
-			retval |= EPOLLOUT | EPOLLWRNORM;
-		task = list_first_entry_or_null(&runtime->tasks,
-						struct snd_compr_task_runtime,
-						list);
-		if (task && task->state == SND_COMPRESS_TASK_STATE_FINISHED)
-			retval |= EPOLLIN | EPOLLRDNORM;
-		return retval;
-	}
-#endif
+	poll_wait(f, &stream->runtime->sleep, wait);
 
 	avail = snd_compr_get_avail(stream);
-	pr_debug("avail is %ld\n", (unsigned long)avail);
+	pr_debug("avail is %zu\n", avail);
 	/* check if we have at least one fragment to fill */
-	switch (runtime->state) {
+	switch (stream->runtime->state) {
 	case SNDRV_PCM_STATE_DRAINING:
 		/* stream has been woken up after drain is complete
 		 * draining done so set stream state to stopped
 		 */
 		retval = snd_compr_get_poll(stream);
-		runtime->state = SNDRV_PCM_STATE_SETUP;
+		stream->runtime->state = SNDRV_PCM_STATE_SETUP;
 		break;
 	case SNDRV_PCM_STATE_RUNNING:
 	case SNDRV_PCM_STATE_PREPARED:
 	case SNDRV_PCM_STATE_PAUSED:
-		if (avail >= runtime->fragment_size)
+		if (avail >= stream->runtime->fragment_size)
 			retval = snd_compr_get_poll(stream);
 		break;
 	default:
-		return snd_compr_get_poll(stream) | EPOLLERR;
+		retval = snd_compr_get_poll(stream) | EPOLLERR;
+		break;
 	}
-
+out:
+	mutex_unlock(&stream->device->lock);
 	return retval;
 }
 
@@ -483,76 +473,33 @@ static int
 snd_compr_get_codec_caps(struct snd_compr_stream *stream, unsigned long arg)
 {
 	int retval;
+	struct snd_compr_codec_caps *caps;
 
 	if (!stream->ops->get_codec_caps)
 		return -ENXIO;
 
-	struct snd_compr_codec_caps *caps __free(kfree) =
-		kzalloc(sizeof(*caps), GFP_KERNEL);
+	caps = kzalloc(sizeof(*caps), GFP_KERNEL);
 	if (!caps)
 		return -ENOMEM;
 
 	retval = stream->ops->get_codec_caps(stream, caps);
 	if (retval)
-		return retval;
+		goto out;
 	if (copy_to_user((void __user *)arg, caps, sizeof(*caps)))
-		return -EFAULT;
+		retval = -EFAULT;
+
+out:
+	kfree(caps);
 	return retval;
 }
 #endif /* !COMPR_CODEC_CAPS_OVERFLOW */
-
-int snd_compr_malloc_pages(struct snd_compr_stream *stream, size_t size)
-{
-	struct snd_dma_buffer *dmab;
-	int ret;
-
-	if (snd_BUG_ON(!(stream) || !(stream)->runtime))
-		return -EINVAL;
-	dmab = kzalloc(sizeof(*dmab), GFP_KERNEL);
-	if (!dmab)
-		return -ENOMEM;
-	dmab->dev = stream->dma_buffer.dev;
-	ret = snd_dma_alloc_pages(dmab->dev.type, dmab->dev.dev, size, dmab);
-	if (ret < 0) {
-		kfree(dmab);
-		return ret;
-	}
-
-	snd_compr_set_runtime_buffer(stream, dmab);
-	stream->runtime->dma_bytes = size;
-	return 1;
-}
-EXPORT_SYMBOL(snd_compr_malloc_pages);
-
-int snd_compr_free_pages(struct snd_compr_stream *stream)
-{
-	struct snd_compr_runtime *runtime;
-
-	if (snd_BUG_ON(!(stream) || !(stream)->runtime))
-		return -EINVAL;
-	runtime = stream->runtime;
-	if (runtime->dma_area == NULL)
-		return 0;
-	if (runtime->dma_buffer_p != &stream->dma_buffer) {
-		/* It's a newly allocated buffer. Release it now. */
-		snd_dma_free_pages(runtime->dma_buffer_p);
-		kfree(runtime->dma_buffer_p);
-	}
-
-	snd_compr_set_runtime_buffer(stream, NULL);
-	return 0;
-}
-EXPORT_SYMBOL(snd_compr_free_pages);
 
 /* revisit this with snd_pcm_preallocate_xxx */
 static int snd_compr_allocate_buffer(struct snd_compr_stream *stream,
 		struct snd_compr_params *params)
 {
 	unsigned int buffer_size;
-	void *buffer = NULL;
-
-	if (stream->direction == SND_COMPRESS_ACCEL)
-		goto params;
+	void *buffer;
 
 	buffer_size = params->buffer.fragment_size * params->buffer.fragments;
 	if (stream->ops->copy) {
@@ -561,45 +508,22 @@ static int snd_compr_allocate_buffer(struct snd_compr_stream *stream,
 		 * the data from core
 		 */
 	} else {
-		if (stream->runtime->dma_buffer_p) {
-
-			if (buffer_size > stream->runtime->dma_buffer_p->bytes)
-				dev_err(stream->device->dev,
-						"Not enough DMA buffer");
-			else
-				buffer = stream->runtime->dma_buffer_p->area;
-
-		} else {
-			buffer = kmalloc(buffer_size, GFP_KERNEL);
-		}
-
+		buffer = kmalloc(buffer_size, GFP_KERNEL);
 		if (!buffer)
 			return -ENOMEM;
 	}
-
-	stream->runtime->buffer = buffer;
-	stream->runtime->buffer_size = buffer_size;
-params:
 	stream->runtime->fragment_size = params->buffer.fragment_size;
 	stream->runtime->fragments = params->buffer.fragments;
+	stream->runtime->buffer = buffer;
+	stream->runtime->buffer_size = buffer_size;
 	return 0;
 }
 
-static int
-snd_compress_check_input(struct snd_compr_stream *stream, struct snd_compr_params *params)
+static int snd_compress_check_input(struct snd_compr_params *params)
 {
-	u32 max_fragments;
-
 	/* first let's check the buffer parameter's */
-	if (params->buffer.fragment_size == 0)
-		return -EINVAL;
-
-	if (stream->direction == SND_COMPRESS_ACCEL)
-		max_fragments = 64;			/* safe value */
-	else
-		max_fragments = U32_MAX / params->buffer.fragment_size;
-
-	if (params->buffer.fragments > max_fragments ||
+	if (params->buffer.fragment_size == 0 ||
+	    params->buffer.fragments > U32_MAX / params->buffer.fragment_size ||
 	    params->buffer.fragments == 0)
 		return -EINVAL;
 
@@ -616,33 +540,31 @@ snd_compress_check_input(struct snd_compr_stream *stream, struct snd_compr_param
 static int
 snd_compr_set_params(struct snd_compr_stream *stream, unsigned long arg)
 {
+	struct snd_compr_params *params;
 	int retval;
 
-	if (stream->runtime->state == SNDRV_PCM_STATE_OPEN || stream->next_track) {
+	if (stream->runtime->state == SNDRV_PCM_STATE_OPEN) {
 		/*
 		 * we should allow parameter change only when stream has been
 		 * opened not in other cases
 		 */
-		struct snd_compr_params *params __free(kfree) =
-			memdup_user((void __user *)arg, sizeof(*params));
-
+		params = memdup_user((void __user *)arg, sizeof(*params));
 		if (IS_ERR(params))
 			return PTR_ERR(params);
 
-		retval = snd_compress_check_input(stream, params);
+		retval = snd_compress_check_input(params);
 		if (retval)
-			return retval;
+			goto out;
 
 		retval = snd_compr_allocate_buffer(stream, params);
-		if (retval)
-			return -ENOMEM;
+		if (retval) {
+			retval = -ENOMEM;
+			goto out;
+		}
 
 		retval = stream->ops->set_params(stream, params);
 		if (retval)
-			return retval;
-
-		if (stream->next_track)
-			return retval;
+			goto out;
 
 		stream->metadata_set = false;
 		stream->next_track = false;
@@ -651,26 +573,31 @@ snd_compr_set_params(struct snd_compr_stream *stream, unsigned long arg)
 	} else {
 		return -EPERM;
 	}
+out:
+	kfree(params);
 	return retval;
 }
 
 static int
 snd_compr_get_params(struct snd_compr_stream *stream, unsigned long arg)
 {
+	struct snd_codec *params;
 	int retval;
 
 	if (!stream->ops->get_params)
 		return -EBADFD;
 
-	struct snd_codec *params __free(kfree) =
-		kzalloc(sizeof(*params), GFP_KERNEL);
+	params = kzalloc(sizeof(*params), GFP_KERNEL);
 	if (!params)
 		return -ENOMEM;
 	retval = stream->ops->get_params(stream, params);
 	if (retval)
-		return retval;
+		goto out;
 	if (copy_to_user((char __user *)arg, params, sizeof(*params)))
-		return -EFAULT;
+		retval = -EFAULT;
+
+out:
+	kfree(params);
 	return retval;
 }
 
@@ -720,9 +647,10 @@ snd_compr_set_metadata(struct snd_compr_stream *stream, unsigned long arg)
 static inline int
 snd_compr_tstamp(struct snd_compr_stream *stream, unsigned long arg)
 {
-	struct snd_compr_tstamp tstamp = {0};
+	struct snd_compr_tstamp tstamp;
 	int ret;
 
+	memset(&tstamp, 0, sizeof(tstamp));
 	ret = snd_compr_update_tstamp(stream, &tstamp);
 	if (ret == 0)
 		ret = copy_to_user((struct snd_compr_tstamp __user *)arg,
@@ -734,22 +662,11 @@ static int snd_compr_pause(struct snd_compr_stream *stream)
 {
 	int retval;
 
-	switch (stream->runtime->state) {
-	case SNDRV_PCM_STATE_RUNNING:
-		retval = stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_PAUSE_PUSH);
-		if (!retval)
-			stream->runtime->state = SNDRV_PCM_STATE_PAUSED;
-		break;
-	case SNDRV_PCM_STATE_DRAINING:
-		if (!stream->device->use_pause_in_draining)
-			return -EPERM;
-		retval = stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_PAUSE_PUSH);
-		if (!retval)
-			stream->pause_in_draining = true;
-		break;
-	default:
+	if (stream->runtime->state != SNDRV_PCM_STATE_RUNNING)
 		return -EPERM;
-	}
+	retval = stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_PAUSE_PUSH);
+	if (!retval)
+		stream->runtime->state = SNDRV_PCM_STATE_PAUSED;
 	return retval;
 }
 
@@ -757,22 +674,11 @@ static int snd_compr_resume(struct snd_compr_stream *stream)
 {
 	int retval;
 
-	switch (stream->runtime->state) {
-	case SNDRV_PCM_STATE_PAUSED:
-		retval = stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_PAUSE_RELEASE);
-		if (!retval)
-			stream->runtime->state = SNDRV_PCM_STATE_RUNNING;
-		break;
-	case SNDRV_PCM_STATE_DRAINING:
-		if (!stream->pause_in_draining)
-			return -EPERM;
-		retval = stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_PAUSE_RELEASE);
-		if (!retval)
-			stream->pause_in_draining = false;
-		break;
-	default:
+	if (stream->runtime->state != SNDRV_PCM_STATE_PAUSED)
 		return -EPERM;
-	}
+	retval = stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_PAUSE_RELEASE);
+	if (!retval)
+		stream->runtime->state = SNDRV_PCM_STATE_RUNNING;
 	return retval;
 }
 
@@ -812,11 +718,8 @@ static int snd_compr_stop(struct snd_compr_stream *stream)
 
 	retval = stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_STOP);
 	if (!retval) {
-		/* clear flags and stop any drain wait */
-		stream->partial_drain = false;
-		stream->metadata_set = false;
-		stream->pause_in_draining = false;
-		snd_compr_drain_notify(stream);
+		stream->runtime->state = SNDRV_PCM_STATE_SETUP;
+		wake_up(&stream->runtime->sleep);
 		stream->runtime->total_bytes_available = 0;
 		stream->runtime->total_bytes_transferred = 0;
 	}
@@ -829,13 +732,15 @@ static void error_delayed_work(struct work_struct *work)
 
 	stream = container_of(work, struct snd_compr_stream, error_work.work);
 
-	guard(mutex)(&stream->device->lock);
+	mutex_lock(&stream->device->lock);
 
 	stream->ops->trigger(stream, SNDRV_PCM_TRIGGER_STOP);
 	wake_up(&stream->runtime->sleep);
+
+	mutex_unlock(&stream->device->lock);
 }
 
-/**
+/*
  * snd_compr_stop_error: Report a fatal error on a stream
  * @stream: pointer to stream
  * @state: state to transition the stream to
@@ -843,8 +748,6 @@ static void error_delayed_work(struct work_struct *work)
  * Stop the stream and set its state.
  *
  * Should be called with compressed device lock held.
- *
- * Return: zero if successful, or a negative error code
  */
 int snd_compr_stop_error(struct snd_compr_stream *stream,
 			 snd_pcm_state_t state)
@@ -862,65 +765,40 @@ int snd_compr_stop_error(struct snd_compr_stream *stream,
 }
 EXPORT_SYMBOL_GPL(snd_compr_stop_error);
 
-static int snd_compress_wait_for_drain(struct snd_compr_stream *stream)
-{
-	int ret;
-
-	/*
-	 * We are called with lock held. So drop the lock while we wait for
-	 * drain complete notification from the driver
-	 *
-	 * It is expected that driver will notify the drain completion and then
-	 * stream will be moved to SETUP state, even if draining resulted in an
-	 * error. We can trigger next track after this.
-	 */
-	stream->runtime->state = SNDRV_PCM_STATE_DRAINING;
-	mutex_unlock(&stream->device->lock);
-
-	/* we wait for drain to complete here, drain can return when
-	 * interruption occurred, wait returned error or success.
-	 * For the first two cases we don't do anything different here and
-	 * return after waking up
-	 */
-
-	ret = wait_event_interruptible(stream->runtime->sleep,
-			(stream->runtime->state != SNDRV_PCM_STATE_DRAINING));
-	if (ret == -ERESTARTSYS)
-		pr_debug("wait aborted by a signal\n");
-	else if (ret)
-		pr_debug("wait for drain failed with %d\n", ret);
-
-
-	wake_up(&stream->runtime->sleep);
-	mutex_lock(&stream->device->lock);
-
-	return ret;
-}
-
+/* this fn is called without lock being held and we change stream states here
+ * so while using the stream state auquire the lock but relase before invoking
+ * DSP as the call will possibly take a while
+ */
 static int snd_compr_drain(struct snd_compr_stream *stream)
 {
 	int retval;
 
+	mutex_lock(&stream->device->lock);
 	switch (stream->runtime->state) {
 	case SNDRV_PCM_STATE_OPEN:
 	case SNDRV_PCM_STATE_SETUP:
 	case SNDRV_PCM_STATE_PREPARED:
 	case SNDRV_PCM_STATE_PAUSED:
+		mutex_unlock(&stream->device->lock);
 		return -EPERM;
 	case SNDRV_PCM_STATE_XRUN:
+		mutex_unlock(&stream->device->lock);
 		return -EPIPE;
 	default:
 		break;
 	}
-
+	mutex_unlock(&stream->device->lock);
 	retval = stream->ops->trigger(stream, SND_COMPR_TRIGGER_DRAIN);
-	if (retval) {
-		pr_debug("SND_COMPR_TRIGGER_DRAIN failed %d\n", retval);
+	mutex_lock(&stream->device->lock);
+	if (!retval) {
+		stream->runtime->state = SNDRV_PCM_STATE_DRAINING;
 		wake_up(&stream->runtime->sleep);
-		return retval;
+		goto ret;
 	}
 
-	return snd_compress_wait_for_drain(stream);
+ret:
+	mutex_unlock(&stream->device->lock);
+	return retval;
 }
 
 static int snd_compr_next_track(struct snd_compr_stream *stream)
@@ -953,17 +831,21 @@ static int snd_compr_partial_drain(struct snd_compr_stream *stream)
 {
 	int retval;
 
+	mutex_lock(&stream->device->lock);
 	switch (stream->runtime->state) {
 	case SNDRV_PCM_STATE_OPEN:
 	case SNDRV_PCM_STATE_SETUP:
 	case SNDRV_PCM_STATE_PREPARED:
 	case SNDRV_PCM_STATE_PAUSED:
+		mutex_unlock(&stream->device->lock);
 		return -EPERM;
 	case SNDRV_PCM_STATE_XRUN:
+		mutex_unlock(&stream->device->lock);
 		return -EPIPE;
 	default:
 		break;
 	}
+	mutex_unlock(&stream->device->lock);
 
 	/* partial drain doesn't have any meaning for capture streams */
 	if (stream->direction == SND_COMPRESS_CAPTURE)
@@ -973,364 +855,133 @@ static int snd_compr_partial_drain(struct snd_compr_stream *stream)
 	if (stream->next_track == false)
 		return -EPERM;
 
-	stream->partial_drain = true;
 	retval = stream->ops->trigger(stream, SND_COMPR_TRIGGER_PARTIAL_DRAIN);
-	if (retval) {
-		pr_debug("Partial drain returned failure\n");
-		wake_up(&stream->runtime->sleep);
-		return retval;
-	}
 
 	stream->next_track = false;
-	return snd_compress_wait_for_drain(stream);
-}
-
-#if IS_ENABLED(CONFIG_SND_COMPRESS_ACCEL)
-
-static struct snd_compr_task_runtime *
-snd_compr_find_task(struct snd_compr_stream *stream, __u64 seqno)
-{
-	struct snd_compr_task_runtime *task;
-
-	list_for_each_entry(task, &stream->runtime->tasks, list) {
-		if (task->seqno == seqno)
-			return task;
-	}
-	return NULL;
-}
-
-static void snd_compr_task_free(struct snd_compr_task_runtime *task)
-{
-	if (task->output)
-		dma_buf_put(task->output);
-	if (task->input)
-		dma_buf_put(task->input);
-	kfree(task);
-}
-
-static u64 snd_compr_seqno_next(struct snd_compr_stream *stream)
-{
-	u64 seqno = ++stream->runtime->task_seqno;
-	if (seqno == 0)
-		seqno = ++stream->runtime->task_seqno;
-	return seqno;
-}
-
-static int snd_compr_task_new(struct snd_compr_stream *stream, struct snd_compr_task *utask)
-{
-	struct snd_compr_task_runtime *task;
-	int retval, fd_i, fd_o;
-
-	if (stream->runtime->total_tasks >= stream->runtime->fragments)
-		return -EBUSY;
-	if (utask->origin_seqno != 0 || utask->input_size != 0)
-		return -EINVAL;
-	task = kzalloc(sizeof(*task), GFP_KERNEL);
-	if (task == NULL)
-		return -ENOMEM;
-	task->seqno = utask->seqno = snd_compr_seqno_next(stream);
-	task->input_size = utask->input_size;
-	retval = stream->ops->task_create(stream, task);
-	if (retval < 0)
-		goto cleanup;
-	/* similar functionality as in dma_buf_fd(), but ensure that both
-	   file descriptors are allocated before fd_install() */
-	if (!task->input || !task->input->file || !task->output || !task->output->file) {
-		retval = -EINVAL;
-		goto free_driver_task;
-	}
-	fd_i = get_unused_fd_flags(O_WRONLY|O_CLOEXEC);
-	if (fd_i < 0) {
-		retval = fd_i;
-		goto free_driver_task;
-	}
-	fd_o = get_unused_fd_flags(O_RDONLY|O_CLOEXEC);
-	if (fd_o < 0) {
-		retval = fd_o;
-		put_unused_fd(fd_i);
-		goto free_driver_task;
-	}
-	/* keep dmabuf reference until freed with task free ioctl */
-	get_dma_buf(task->input);
-	get_dma_buf(task->output);
-	fd_install(fd_i, task->input->file);
-	fd_install(fd_o, task->output->file);
-	utask->input_fd = fd_i;
-	utask->output_fd = fd_o;
-	list_add_tail(&task->list, &stream->runtime->tasks);
-	stream->runtime->total_tasks++;
-	return 0;
-free_driver_task:
-	stream->ops->task_free(stream, task);
-cleanup:
-	snd_compr_task_free(task);
 	return retval;
 }
 
-static int snd_compr_task_create(struct snd_compr_stream *stream, unsigned long arg)
+static int snd_compr_set_next_track_param(struct snd_compr_stream *stream,
+		unsigned long arg)
 {
+	union snd_codec_options codec_options;
 	int retval;
 
-	if (stream->runtime->state != SNDRV_PCM_STATE_SETUP)
+	/* set next track params when stream is running or has been setup */
+	if (stream->runtime->state != SNDRV_PCM_STATE_SETUP &&
+			stream->runtime->state != SNDRV_PCM_STATE_RUNNING)
 		return -EPERM;
 
-	struct snd_compr_task *task __free(kfree) =
-		memdup_user((void __user *)arg, sizeof(*task));
-	if (IS_ERR(task))
-		return PTR_ERR(task);
-	retval = snd_compr_task_new(stream, task);
-	if (retval >= 0)
-		if (copy_to_user((void __user *)arg, task, sizeof(*task)))
-			retval = -EFAULT;
-	return retval;
-}
-
-static int snd_compr_task_start_prepare(struct snd_compr_task_runtime *task,
-					struct snd_compr_task *utask)
-{
-	if (task == NULL)
-		return -EINVAL;
-	if (task->state >= SND_COMPRESS_TASK_STATE_FINISHED)
-		return -EBUSY;
-	if (utask->input_size > task->input->size)
-		return -EINVAL;
-	task->flags = utask->flags;
-	task->input_size = utask->input_size;
-	task->state = SND_COMPRESS_TASK_STATE_IDLE;
-	return 0;
-}
-
-static int snd_compr_task_start(struct snd_compr_stream *stream, struct snd_compr_task *utask)
-{
-	struct snd_compr_task_runtime *task;
-	int retval;
-
-	if (utask->origin_seqno > 0) {
-		task = snd_compr_find_task(stream, utask->origin_seqno);
-		retval = snd_compr_task_start_prepare(task, utask);
-		if (retval < 0)
-			return retval;
-		task->seqno = utask->seqno = snd_compr_seqno_next(stream);
-		utask->origin_seqno = 0;
-		list_move_tail(&task->list, &stream->runtime->tasks);
-	} else {
-		task = snd_compr_find_task(stream, utask->seqno);
-		if (task && task->state != SND_COMPRESS_TASK_STATE_IDLE)
-			return -EBUSY;
-		retval = snd_compr_task_start_prepare(task, utask);
-		if (retval < 0)
-			return retval;
-	}
-	retval = stream->ops->task_start(stream, task);
-	if (retval >= 0) {
-		task->state = SND_COMPRESS_TASK_STATE_ACTIVE;
-		stream->runtime->active_tasks++;
-	}
-	return retval;
-}
-
-static int snd_compr_task_start_ioctl(struct snd_compr_stream *stream, unsigned long arg)
-{
-	int retval;
-
-	if (stream->runtime->state != SNDRV_PCM_STATE_SETUP)
-		return -EPERM;
-
-	struct snd_compr_task *task __free(kfree) =
-		memdup_user((void __user *)arg, sizeof(*task));
-	if (IS_ERR(task))
-		return PTR_ERR(task);
-	retval = snd_compr_task_start(stream, task);
-	if (retval >= 0)
-		if (copy_to_user((void __user *)arg, task, sizeof(*task)))
-			retval = -EFAULT;
-	return retval;
-}
-
-static void snd_compr_task_stop_one(struct snd_compr_stream *stream,
-					struct snd_compr_task_runtime *task)
-{
-	if (task->state != SND_COMPRESS_TASK_STATE_ACTIVE)
-		return;
-	stream->ops->task_stop(stream, task);
-	if (!snd_BUG_ON(stream->runtime->active_tasks == 0))
-		stream->runtime->active_tasks--;
-	list_move_tail(&task->list, &stream->runtime->tasks);
-	task->state = SND_COMPRESS_TASK_STATE_IDLE;
-}
-
-static void snd_compr_task_free_one(struct snd_compr_stream *stream,
-					struct snd_compr_task_runtime *task)
-{
-	snd_compr_task_stop_one(stream, task);
-	stream->ops->task_free(stream, task);
-	list_del(&task->list);
-	snd_compr_task_free(task);
-	stream->runtime->total_tasks--;
-}
-
-static void snd_compr_task_free_all(struct snd_compr_stream *stream)
-{
-	struct snd_compr_task_runtime *task, *temp;
-
-	list_for_each_entry_safe_reverse(task, temp, &stream->runtime->tasks, list)
-		snd_compr_task_free_one(stream, task);
-}
-
-typedef void (*snd_compr_seq_func_t)(struct snd_compr_stream *stream,
-					struct snd_compr_task_runtime *task);
-
-static int snd_compr_task_seq(struct snd_compr_stream *stream, unsigned long arg,
-					snd_compr_seq_func_t fcn)
-{
-	struct snd_compr_task_runtime *task, *temp;
-	__u64 seqno;
-	int retval;
-
-	if (stream->runtime->state != SNDRV_PCM_STATE_SETUP)
-		return -EPERM;
-	retval = copy_from_user(&seqno, (__u64 __user *)arg, sizeof(seqno));
-	if (retval)
+	if (copy_from_user(&codec_options, (void __user *)arg,
+				sizeof(codec_options)))
 		return -EFAULT;
-	retval = 0;
-	if (seqno == 0) {
-		list_for_each_entry_safe_reverse(task, temp, &stream->runtime->tasks, list)
-			fcn(stream, task);
-	} else {
-		task = snd_compr_find_task(stream, seqno);
-		if (task == NULL) {
-			retval = -EINVAL;
-		} else {
-			fcn(stream, task);
-		}
+
+	retval = stream->ops->set_next_track_param(stream, &codec_options);
+	return retval;
+}
+
+static int snd_compress_simple_ioctls(struct file *file,
+				struct snd_compr_stream *stream,
+				unsigned int cmd, unsigned long arg)
+{
+	int retval = -ENOTTY;
+
+	switch (_IOC_NR(cmd)) {
+	case _IOC_NR(SNDRV_COMPRESS_IOCTL_VERSION):
+		retval = put_user(SNDRV_COMPRESS_VERSION,
+				(int __user *)arg) ? -EFAULT : 0;
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_GET_CAPS):
+		retval = snd_compr_get_caps(stream, arg);
+		break;
+
+#ifndef COMPR_CODEC_CAPS_OVERFLOW
+	case _IOC_NR(SNDRV_COMPRESS_GET_CODEC_CAPS):
+		retval = snd_compr_get_codec_caps(stream, arg);
+		break;
+#endif
+
+	case _IOC_NR(SNDRV_COMPRESS_TSTAMP):
+		retval = snd_compr_tstamp(stream, arg);
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_AVAIL):
+		retval = snd_compr_ioctl_avail(stream, arg);
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_DRAIN):
+		retval = snd_compr_drain(stream);
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_PARTIAL_DRAIN):
+		retval = snd_compr_partial_drain(stream);
+		break;
 	}
+
 	return retval;
 }
-
-static int snd_compr_task_status(struct snd_compr_stream *stream,
-					struct snd_compr_task_status *status)
-{
-	struct snd_compr_task_runtime *task;
-
-	task = snd_compr_find_task(stream, status->seqno);
-	if (task == NULL)
-		return -EINVAL;
-	status->input_size = task->input_size;
-	status->output_size = task->output_size;
-	status->state = task->state;
-	return 0;
-}
-
-static int snd_compr_task_status_ioctl(struct snd_compr_stream *stream, unsigned long arg)
-{
-	int retval;
-
-	if (stream->runtime->state != SNDRV_PCM_STATE_SETUP)
-		return -EPERM;
-
-	struct snd_compr_task_status *status __free(kfree) =
-		memdup_user((void __user *)arg, sizeof(*status));
-	if (IS_ERR(status))
-		return PTR_ERR(status);
-	retval = snd_compr_task_status(stream, status);
-	if (retval >= 0)
-		if (copy_to_user((void __user *)arg, status, sizeof(*status)))
-			retval = -EFAULT;
-	return retval;
-}
-
-/**
- * snd_compr_task_finished: Notify that the task was finished
- * @stream: pointer to stream
- * @task: runtime task structure
- *
- * Set the finished task state and notify waiters.
- */
-void snd_compr_task_finished(struct snd_compr_stream *stream,
-			    struct snd_compr_task_runtime *task)
-{
-	guard(mutex)(&stream->device->lock);
-	if (!snd_BUG_ON(stream->runtime->active_tasks == 0))
-		stream->runtime->active_tasks--;
-	task->state = SND_COMPRESS_TASK_STATE_FINISHED;
-	wake_up(&stream->runtime->sleep);
-}
-EXPORT_SYMBOL_GPL(snd_compr_task_finished);
-
-MODULE_IMPORT_NS("DMA_BUF");
-#endif /* CONFIG_SND_COMPRESS_ACCEL */
 
 static long snd_compr_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
 	struct snd_compr_file *data = f->private_data;
 	struct snd_compr_stream *stream;
+	int retval = -ENOTTY;
 
 	if (snd_BUG_ON(!data))
 		return -EFAULT;
 
 	stream = &data->stream;
 
-	guard(mutex)(&stream->device->lock);
+	mutex_lock(&stream->device->lock);
 	switch (_IOC_NR(cmd)) {
-	case _IOC_NR(SNDRV_COMPRESS_IOCTL_VERSION):
-		return put_user(SNDRV_COMPRESS_VERSION,
-				(int __user *)arg) ? -EFAULT : 0;
-	case _IOC_NR(SNDRV_COMPRESS_GET_CAPS):
-		return snd_compr_get_caps(stream, arg);
-#ifndef COMPR_CODEC_CAPS_OVERFLOW
-	case _IOC_NR(SNDRV_COMPRESS_GET_CODEC_CAPS):
-		return snd_compr_get_codec_caps(stream, arg);
-#endif
 	case _IOC_NR(SNDRV_COMPRESS_SET_PARAMS):
-		return snd_compr_set_params(stream, arg);
+		retval = snd_compr_set_params(stream, arg);
+		break;
+
 	case _IOC_NR(SNDRV_COMPRESS_GET_PARAMS):
-		return snd_compr_get_params(stream, arg);
+		retval = snd_compr_get_params(stream, arg);
+		break;
+
 	case _IOC_NR(SNDRV_COMPRESS_SET_METADATA):
-		return snd_compr_set_metadata(stream, arg);
+		retval = snd_compr_set_metadata(stream, arg);
+		break;
+
 	case _IOC_NR(SNDRV_COMPRESS_GET_METADATA):
-		return snd_compr_get_metadata(stream, arg);
-	}
+		retval = snd_compr_get_metadata(stream, arg);
+		break;
 
-	if (stream->direction == SND_COMPRESS_ACCEL) {
-#if IS_ENABLED(CONFIG_SND_COMPRESS_ACCEL)
-		switch (_IOC_NR(cmd)) {
-		case _IOC_NR(SNDRV_COMPRESS_TASK_CREATE):
-			return snd_compr_task_create(stream, arg);
-		case _IOC_NR(SNDRV_COMPRESS_TASK_FREE):
-			return snd_compr_task_seq(stream, arg, snd_compr_task_free_one);
-		case _IOC_NR(SNDRV_COMPRESS_TASK_START):
-			return snd_compr_task_start_ioctl(stream, arg);
-		case _IOC_NR(SNDRV_COMPRESS_TASK_STOP):
-			return snd_compr_task_seq(stream, arg, snd_compr_task_stop_one);
-		case _IOC_NR(SNDRV_COMPRESS_TASK_STATUS):
-			return snd_compr_task_status_ioctl(stream, arg);
-		}
-#endif
-		return -ENOTTY;
-	}
-
-	switch (_IOC_NR(cmd)) {
-	case _IOC_NR(SNDRV_COMPRESS_TSTAMP):
-		return snd_compr_tstamp(stream, arg);
-	case _IOC_NR(SNDRV_COMPRESS_AVAIL):
-		return snd_compr_ioctl_avail(stream, arg);
 	case _IOC_NR(SNDRV_COMPRESS_PAUSE):
-		return snd_compr_pause(stream);
-	case _IOC_NR(SNDRV_COMPRESS_RESUME):
-		return snd_compr_resume(stream);
-	case _IOC_NR(SNDRV_COMPRESS_START):
-		return snd_compr_start(stream);
-	case _IOC_NR(SNDRV_COMPRESS_STOP):
-		return snd_compr_stop(stream);
-	case _IOC_NR(SNDRV_COMPRESS_DRAIN):
-		return snd_compr_drain(stream);
-	case _IOC_NR(SNDRV_COMPRESS_PARTIAL_DRAIN):
-		return snd_compr_partial_drain(stream);
-	case _IOC_NR(SNDRV_COMPRESS_NEXT_TRACK):
-		return snd_compr_next_track(stream);
-	}
+		retval = snd_compr_pause(stream);
+		break;
 
-	return -ENOTTY;
+	case _IOC_NR(SNDRV_COMPRESS_RESUME):
+		retval = snd_compr_resume(stream);
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_START):
+		retval = snd_compr_start(stream);
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_STOP):
+		retval = snd_compr_stop(stream);
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_NEXT_TRACK):
+		retval = snd_compr_next_track(stream);
+		break;
+
+	case _IOC_NR(SNDRV_COMPRESS_SET_NEXT_TRACK_PARAM):
+		retval = snd_compr_set_next_track_param(stream, arg);
+		break;
+
+	default:
+		mutex_unlock(&stream->device->lock);
+		return snd_compress_simple_ioctls(f, stream, cmd, arg);
+
+	}
+	mutex_unlock(&stream->device->lock);
+	return retval;
 }
 
 /* support of 32bit userspace on 64bit platforms */
@@ -1358,7 +1009,7 @@ static const struct file_operations snd_compr_file_ops = {
 
 static int snd_compress_dev_register(struct snd_device *device)
 {
-	int ret;
+	int ret = -EINVAL;
 	struct snd_compr *compr;
 
 	if (snd_BUG_ON(!device || !device->device_data))
@@ -1370,7 +1021,7 @@ static int snd_compress_dev_register(struct snd_device *device)
 	/* register compressed device */
 	ret = snd_register_device(SNDRV_DEVICE_TYPE_COMPRESS,
 				  compr->card, compr->device,
-				  &snd_compr_file_ops, compr, compr->dev);
+				  &snd_compr_file_ops, compr, &compr->dev);
 	if (ret < 0) {
 		pr_err("snd_register_device failed %d\n", ret);
 		return ret;
@@ -1384,7 +1035,7 @@ static int snd_compress_dev_disconnect(struct snd_device *device)
 	struct snd_compr *compr;
 
 	compr = device->device_data;
-	snd_unregister_device(compr->dev);
+	snd_unregister_device(&compr->dev);
 	return 0;
 }
 
@@ -1413,13 +1064,22 @@ static int snd_compress_proc_init(struct snd_compr *compr)
 	if (!entry)
 		return -ENOMEM;
 	entry->mode = S_IFDIR | 0555;
+	if (snd_info_register(entry) < 0) {
+		snd_info_free_entry(entry);
+		return -ENOMEM;
+	}
 	compr->proc_root = entry;
 
 	entry = snd_info_create_card_entry(compr->card, "info",
 					   compr->proc_root);
-	if (entry)
+	if (entry) {
 		snd_info_set_text_ops(entry, compr,
 				      snd_compress_proc_info_read);
+		if (snd_info_register(entry) < 0) {
+			snd_info_free_entry(entry);
+			entry = NULL;
+		}
+	}
 	compr->proc_info_entry = entry;
 
 	return 0;
@@ -1435,7 +1095,7 @@ static void snd_compress_proc_done(struct snd_compr *compr)
 
 static inline void snd_compress_set_id(struct snd_compr *compr, const char *id)
 {
-	strscpy(compr->id, id, sizeof(compr->id));
+	strlcpy(compr->id, id, sizeof(compr->id));
 }
 #else
 static inline int snd_compress_proc_init(struct snd_compr *compr)
@@ -1458,52 +1118,39 @@ static int snd_compress_dev_free(struct snd_device *device)
 
 	compr = device->device_data;
 	snd_compress_proc_done(compr);
-	put_device(compr->dev);
+	put_device(&compr->dev);
 	return 0;
 }
 
-/**
+/*
  * snd_compress_new: create new compress device
  * @card: sound card pointer
  * @device: device number
  * @dirn: device direction, should be of type enum snd_compr_direction
- * @id: ID string
  * @compr: compress device pointer
- *
- * Return: zero if successful, or a negative error code
  */
 int snd_compress_new(struct snd_card *card, int device,
 			int dirn, const char *id, struct snd_compr *compr)
 {
-	static const struct snd_device_ops ops = {
+	static struct snd_device_ops ops = {
 		.dev_free = snd_compress_dev_free,
 		.dev_register = snd_compress_dev_register,
 		.dev_disconnect = snd_compress_dev_disconnect,
 	};
 	int ret;
 
-#if !IS_ENABLED(CONFIG_SND_COMPRESS_ACCEL)
-	if (snd_BUG_ON(dirn == SND_COMPRESS_ACCEL))
-		return -EINVAL;
-#endif
-
 	compr->card = card;
 	compr->device = device;
 	compr->direction = dirn;
-	mutex_init(&compr->lock);
 
 	snd_compress_set_id(compr, id);
 
-	ret = snd_device_alloc(&compr->dev, card);
-	if (ret)
-		return ret;
-	dev_set_name(compr->dev, "comprC%iD%i", card->number, device);
+	snd_device_initialize(&compr->dev, card);
+	dev_set_name(&compr->dev, "comprC%iD%i", card->number, device);
 
 	ret = snd_device_new(card, SNDRV_DEV_COMPRESS, compr, &ops);
 	if (ret == 0)
 		snd_compress_proc_init(compr);
-	else
-		put_device(compr->dev);
 
 	return ret;
 }
