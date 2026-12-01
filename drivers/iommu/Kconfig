@@ -40,6 +40,14 @@ config IOMMU_IO_PGTABLE_LPAE
 	  sizes at both stage-1 and stage-2, as well as address spaces
 	  up to 48-bits in size.
 
+config QCOM_IO_PGTABLE_COMPAT
+	bool "Qualcomm qcom-io-pgtable interface on mainline io-pgtable"
+	depends on IOMMU_IO_PGTABLE_LPAE
+	help
+	  Provide the qcom_alloc_io_pgtable_ops() family from Qualcomm's msm
+	  kernels on top of the mainline LPAE page table code, for drivers
+	  forward-ported from them such as KGSL.
+
 config IOMMU_IO_PGTABLE_LPAE_SELFTEST
 	bool "LPAE selftests"
 	depends on IOMMU_IO_PGTABLE_LPAE

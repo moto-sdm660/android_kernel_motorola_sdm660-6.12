@@ -233,19 +233,67 @@ static int qcom_adreno_smmu_init_context(struct arm_smmu_domain *smmu_domain,
 	 */
 
 	priv = dev_get_drvdata(dev);
+	/*
+	 * Only the msm DRM GPU device sets up an adreno_smmu_priv. Other
+	 * devices on the GPU's stream (KGSL's context bank devices) don't.
+	 */
+	if (!priv)
+		return 0;
 	priv->cookie = smmu_domain;
 	priv->get_ttbr1_cfg = qcom_adreno_smmu_get_ttbr1_cfg;
 	priv->set_ttbr0_cfg = qcom_adreno_smmu_set_ttbr0_cfg;
 	priv->get_fault_info = qcom_adreno_smmu_get_fault_info;
 	priv->set_stall = qcom_adreno_smmu_set_stall;
 	priv->resume_translation = qcom_adreno_smmu_resume_translation;
+	memset(&priv->pgtbl_info, 0, sizeof(priv->pgtbl_info));
+	priv->pgtbl_info.cfg = *pgtbl_cfg;
+	priv->pgtbl_info.iova_base = smmu_domain->domain.geometry.aperture_start;
+	priv->pgtbl_info.iova_end = smmu_domain->domain.geometry.aperture_end;
 
 	return 0;
 }
 
+/*
+ * The parts of Qualcomm's qcom-iommu-util interface used by KGSL, the
+ * downstream Adreno driver.
+ */
+int qcom_iommu_get_context_bank_nr(struct iommu_domain *domain)
+{
+	return container_of(domain, struct arm_smmu_domain, domain)->cfg.cbndx;
+}
+EXPORT_SYMBOL_GPL(qcom_iommu_get_context_bank_nr);
+
+int qcom_iommu_get_asid_nr(struct iommu_domain *domain)
+{
+	return container_of(domain, struct arm_smmu_domain, domain)->cfg.asid;
+}
+EXPORT_SYMBOL_GPL(qcom_iommu_get_asid_nr);
+
+/*
+ * Downstream lets the GPU own the TLB maintenance of its context bank (the
+ * CP invalidates on page table switches). Mainline keeps doing its own, which
+ * is redundant but safe.
+ */
+int qcom_skip_tlb_management(struct device *dev, bool skip)
+{
+	return 0;
+}
+EXPORT_SYMBOL_GPL(qcom_skip_tlb_management);
+
+/* No secure (content protection) GPU context here */
+int qcom_iommu_set_secure_vmid(struct iommu_domain *domain, int vmid)
+{
+	return -EOPNOTSUPP;
+}
+EXPORT_SYMBOL_GPL(qcom_iommu_set_secure_vmid);
+
 static const struct of_device_id qcom_smmu_client_of_match[] __maybe_unused = {
 	{ .compatible = "qcom,adreno" },
 	{ .compatible = "qcom,adreno-gmu" },
+	/* SDM630/660 anoc2 masters, in S1 bypass as on msm-4.19 */
+	{ .compatible = "qcom,icnss" },
+	{ .compatible = "qcom,ipa" },
+	{ .compatible = "qcom,smmu-kgsl-cb" },
 	{ .compatible = "qcom,mdp4" },
 	{ .compatible = "qcom,mdss" },
 	{ .compatible = "qcom,qcm2290-mdss" },
@@ -319,12 +367,51 @@ static int qcom_smmu_cfg_probe(struct arm_smmu_device *smmu)
 	 * register. Perform a write to S2CR to detect if this is the case and
 	 * if so reserve a context bank to emulate bypass streams.
 	 */
+	/*
+	 * A qcom,skip-init SMMU is shared with other execution environments
+	 * that program their own stream mapping: msm-4.19 never wrote it
+	 * until a device attached. Do not poke S2CR for the quirk test (nor
+	 * the context bank it would reserve), just read what is there.
+	 */
+	if (of_property_read_bool(smmu->dev->of_node, "qcom,skip-init")) {
+		u32 cb = 0;
+
+		/*
+		 * The firmware of these SoCs writes BYPASS S2CRs as FAULT (the
+		 * dump of kgsl27 shows type=2 for every attached stream), and
+		 * msm-4.19 never used S2CR bypass: its "bypass" domains take a
+		 * context bank of their own with translation off. Do the same
+		 * with one shared bank. mainline's quirk takes the LAST bank,
+		 * which is the firmware's here (kgsl24 hung writing it);
+		 * 4.19 allocates from bank 0 up.
+		 */
+		of_property_read_u32(smmu->dev->of_node, "qcom,bypass-cb", &cb);
+		if (cb >= smmu->num_context_banks)
+			cb = 0;
+		qsmmu->bypass_quirk = true;
+		qsmmu->bypass_cbndx = cb;
+		set_bit(cb, smmu->context_map);
+
+		arm_smmu_cb_write(smmu, cb, ARM_SMMU_CB_SCTLR, 0);
+		reg = FIELD_PREP(ARM_SMMU_CBAR_TYPE, CBAR_TYPE_S1_TRANS_S2_BYPASS);
+		arm_smmu_gr1_write(smmu, ARM_SMMU_GR1_CBAR(cb), reg);
+		goto read_smrs;
+	}
+
 	reg = FIELD_PREP(ARM_SMMU_S2CR_TYPE, S2CR_TYPE_BYPASS) |
 	      FIELD_PREP(ARM_SMMU_S2CR_CBNDX, 0xff) |
 	      FIELD_PREP(ARM_SMMU_S2CR_PRIVCFG, S2CR_PRIVCFG_DEFAULT);
 	arm_smmu_gr0_write(smmu, last_s2cr, reg);
 	reg = arm_smmu_gr0_read(smmu, last_s2cr);
-	if (FIELD_GET(ARM_SMMU_S2CR_TYPE, reg) != S2CR_TYPE_BYPASS) {
+	if (FIELD_GET(ARM_SMMU_S2CR_TYPE, reg) != S2CR_TYPE_BYPASS &&
+	    of_property_read_bool(smmu->dev->of_node, "qcom,skip-init")) {
+		/*
+		 * The bypass emulation below programs a context bank, and the
+		 * banks of a qcom,skip-init SMMU belong to the firmware:
+		 * touching them hangs the bus (kgsl21/kgsl24 stopped right
+		 * here). Leave them alone and see what the streams do.
+		 */
+	} else if (FIELD_GET(ARM_SMMU_S2CR_TYPE, reg) != S2CR_TYPE_BYPASS) {
 		qsmmu->bypass_quirk = true;
 		qsmmu->bypass_cbndx = smmu->num_context_banks - 1;
 
@@ -341,6 +428,7 @@ static int qcom_smmu_cfg_probe(struct arm_smmu_device *smmu)
 		}
 	}
 
+read_smrs:
 	for (i = 0; i < smmu->num_mapping_groups; i++) {
 		smr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_SMR(i));
 
