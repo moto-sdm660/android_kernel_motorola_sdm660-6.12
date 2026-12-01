@@ -1544,7 +1544,31 @@ static void msm_poll_put_char(struct uart_port *port, unsigned char c)
 }
 #endif
 
+/*
+ * The msm-4.x HS UART clock votes (TIOCPMGET/PUT/ACT, 0x5441-0x5443) that
+ * vendor Bluetooth HALs send. Here the clocks stay on while the port is
+ * open, so accept the votes and report the clock as on.
+ */
+#define MSM_ENABLE_UART_CLOCK_LEGACY		0x5441
+#define MSM_DISABLE_UART_CLOCK_LEGACY		0x5442
+#define MSM_GET_UART_CLOCK_STATUS_LEGACY	0x5443
+
+static int msm_ioctl(struct uart_port *port, unsigned int cmd,
+		     unsigned long arg)
+{
+	switch (cmd) {
+	case MSM_ENABLE_UART_CLOCK_LEGACY:
+	case MSM_DISABLE_UART_CLOCK_LEGACY:
+		return 0;
+	case MSM_GET_UART_CLOCK_STATUS_LEGACY:
+		return 1;
+	default:
+		return -ENOIOCTLCMD;
+	}
+}
+
 static const struct uart_ops msm_uart_pops = {
+	.ioctl			= msm_ioctl,
 	.tx_empty = msm_tx_empty,
 	.set_mctrl = msm_set_mctrl,
 	.get_mctrl = msm_get_mctrl,
