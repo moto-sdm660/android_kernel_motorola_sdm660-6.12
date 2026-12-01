@@ -9,3 +9,13 @@ config ASHMEM
 
 	  It is, in theory, a good memory allocator for low-memory devices,
 	  because it can discard shared memory units when under memory pressure.
+
+config ASHMEM_C
+	bool "Anonymous Shared Memory Subsystem, C implementation (/dev/ashmem)"
+	depends on SHMEM && !ASHMEM
+	help
+	  The C ashmem driver of the 6.1 kernels, for devices whose vendor
+	  userspace predates the memfd based ashmem (libcutils only uses memfd
+	  with vendor API level 202604+ and /dev/ashmem is gone with the
+	  Rust implementation, which needs a Rust toolchain). Say Y on devices
+	  with an old vendor image.
