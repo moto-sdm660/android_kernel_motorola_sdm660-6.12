@@ -264,6 +264,13 @@ static int payton_tianma_probe(struct mipi_dsi_device *dsi)
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to get backlight\n");
 
+	/*
+	 * Since 6.x the panel bridge is prepared before the DSI host bridge is
+	 * powered unless the panel asks for the opposite; the msm DSI host
+	 * returns -EINVAL to every command sent before it is on.
+	 */
+	ctx->panel.prepare_prev_first = true;
+
 	drm_panel_add(&ctx->panel);
 
 	ret = mipi_dsi_attach(dsi);
