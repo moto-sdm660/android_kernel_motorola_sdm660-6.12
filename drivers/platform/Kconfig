@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+source "drivers/platform/msm/Kconfig"
 source "drivers/platform/mips/Kconfig"
 
 source "drivers/platform/loongarch/Kconfig"

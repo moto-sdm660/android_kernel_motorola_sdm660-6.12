@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-2.0-only
+menu "Qualcomm MSM specific device drivers"
+	depends on ARCH_QCOM
+
+config SPS
+	bool "SPS support"
+	select GENERIC_ALLOCATOR
+	help
+	  The SPS (Smart Peripheral Switch) is the msm-4.x BAM DMA engine
+	  driver, needed by the msm-4.x IPA v2 driver.
+
+config SPS_SUPPORT_NDP_BAM
+	bool "SPS support NDP BAM"
+	depends on SPS
+	help
+	  No-Data-Path BAMs let peripherals with fast fabric connectivity
+	  do the data transfers themselves.
+
+config IPA
+	tristate "IPA v2 support (msm-4.19)"
+	depends on SPS && NET
+	help
+	  The msm-4.19 driver for the IPA v2.x (Internet Packet Accelerator)
+	  core of SDM630/SDM660 and older chips: /dev/ipa for ipacm, the
+	  routing/filtering tables and the BAM pipes to the modem.
+
+config RMNET_IPA
+	tristate "IPA RMNET WWAN Network Device (msm-4.19)"
+	depends on IPA && QCOM_QMI_HELPERS
+	help
+	  rmnet_ipa0, the WWAN network device on top of IPA v2, with the
+	  RMNET_IOCTL_* interface netmgrd uses and the IPA QMI service the
+	  modem talks to.
+
+config QPNP_REVID
+	tristate "QPNP Revision ID Peripheral (msm-4.19)"
+	depends on SPMI
+	help
+	  The PMIC type and revision, for the msm-4.19 PMIC drivers.
+
+endmenu
