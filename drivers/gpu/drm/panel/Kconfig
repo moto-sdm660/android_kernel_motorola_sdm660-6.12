@@ -506,6 +506,15 @@ config DRM_PANEL_NOVATEK_NT39016
 	  Say Y here if you want to enable support for the panels built
 	  around the Novatek NT39016 display controller.
 
+config DRM_PANEL_MOTOROLA_PAYTON_TIANMA
+	tristate "Motorola Moto X4 (payton) Tianma 1080p panel"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	help
+	  Say Y here to enable support for the Tianma 5.2" 1080x1920 video
+	  mode DSI panel of the Motorola Moto X4 (payton).
+
 config DRM_PANEL_OLIMEX_LCD_OLINUXINO
 	tristate "Olimex LCD-OLinuXino panel"
 	depends on OF
