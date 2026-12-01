@@ -15,6 +15,7 @@
 #include <linux/string.h>
 #include <linux/stringify.h>
 #include <linux/sys_soc.h>
+#include <soc/qcom/socinfo.h>
 #include <linux/types.h>
 
 #include <linux/unaligned.h>
@@ -761,6 +762,93 @@ static void socinfo_debugfs_init(struct qcom_socinfo *qcom_socinfo,
 static void socinfo_debugfs_exit(struct qcom_socinfo *qcom_socinfo) {  }
 #endif /* CONFIG_DEBUG_FS */
 
+/*
+ * msm-4.x vendor binaries (libdsutils/netmgrd, cnss-daemon, thermal-engine,
+ * perfd, xtra-daemon...) read these from /sys/devices/soc0 next to soc_id.
+ * The SoC info is one SMEM item that lives as long as the system.
+ */
+static const struct socinfo *msm_socinfo;
+static size_t msm_socinfo_size;
+
+static const char *const msm_hw_platform_names[] = {
+	[0] = "Unknown", [1] = "Surf", [2] = "FFA", [3] = "Fluid",
+	[4] = "SVLTE_FFA", [5] = "SLVTE_SURF", [7] = "MDM_MTP_NO_DISPLAY",
+	[8] = "MTP", [9] = "Liquid", [10] = "Dragon", [11] = "QRD",
+	[13] = "HRD", [14] = "DTV", [21] = "RCM", [23] = "STP", [24] = "SBC",
+	[26] = "ADP", [27] = "CHI", [28] = "IDP", [29] = "IOT",
+	[30] = "HDK",
+};
+
+#define MSM_SOCINFO_FIELD(field)					\
+	(offsetofend(struct socinfo, field) <= msm_socinfo_size ?	\
+	 le32_to_cpu(msm_socinfo->field) : 0)
+
+static ssize_t hw_platform_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	u32 plat = MSM_SOCINFO_FIELD(hw_plat);
+
+	if (plat < ARRAY_SIZE(msm_hw_platform_names) &&
+	    msm_hw_platform_names[plat])
+		return sysfs_emit(buf, "%s\n", msm_hw_platform_names[plat]);
+	return sysfs_emit(buf, "Unknown\n");
+}
+static DEVICE_ATTR_RO(hw_platform);
+
+static ssize_t platform_subtype_id_show(struct device *dev,
+					struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", MSM_SOCINFO_FIELD(hw_plat_subtype));
+}
+static DEVICE_ATTR_RO(platform_subtype_id);
+
+static ssize_t platform_version_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", MSM_SOCINFO_FIELD(plat_ver));
+}
+static DEVICE_ATTR_RO(platform_version);
+
+static ssize_t pmic_model_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", MSM_SOCINFO_FIELD(pmic_model));
+}
+static DEVICE_ATTR_RO(pmic_model);
+
+static struct attribute *msm_socinfo_attrs[] = {
+	&dev_attr_hw_platform.attr,
+	&dev_attr_platform_subtype_id.attr,
+	&dev_attr_platform_version.attr,
+	&dev_attr_pmic_model.attr,
+	NULL,
+};
+
+static const struct attribute_group msm_socinfo_group = {
+	.attrs = msm_socinfo_attrs,
+};
+
+/* msm-4.x API (soc/qcom/socinfo.h) for drivers ported from msm-4.19 */
+uint32_t socinfo_get_id(void)
+{
+	return msm_socinfo ? le32_to_cpu(msm_socinfo->id) : 0;
+}
+EXPORT_SYMBOL_GPL(socinfo_get_id);
+
+uint32_t socinfo_get_version(void)
+{
+	return msm_socinfo ? le32_to_cpu(msm_socinfo->ver) : 0;
+}
+EXPORT_SYMBOL_GPL(socinfo_get_version);
+
+uint32_t socinfo_get_serial_number(void)
+{
+	if (!msm_socinfo || le32_to_cpu(msm_socinfo->fmt) < SOCINFO_VERSION(0, 10))
+		return 0;
+	return le32_to_cpu(msm_socinfo->serial_num);
+}
+EXPORT_SYMBOL_GPL(socinfo_get_serial_number);
+
 static int qcom_socinfo_probe(struct platform_device *pdev)
 {
 	struct qcom_socinfo *qs;
@@ -796,6 +884,10 @@ static int qcom_socinfo_probe(struct platform_device *pdev)
 		if (!qs->attr.serial_number)
 			return -ENOMEM;
 	}
+
+	msm_socinfo = info;
+	msm_socinfo_size = item_size;
+	qs->attr.custom_attr_group = &msm_socinfo_group;
 
 	qs->soc_dev = soc_device_register(&qs->attr);
 	if (IS_ERR(qs->soc_dev))

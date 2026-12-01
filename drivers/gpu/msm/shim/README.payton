@@ -1,0 +1,26 @@
+KGSL on the Android common kernel 6.1 (payton, SDM630 / Adreno 508)
+====================================================================
+
+Source: Qualcomm graphics-kernel, gfx-kernel.lnx.14.0.r11-rel (486854d), the
+standalone KGSL for android14-6.1 (pineapple). It still supports A5xx
+(adreno_gpu_core_a508).
+
+shim/ holds the msm-kernel 6.1 headers KGSL includes that the ACK lacks,
+copied from LineageOS android_kernel_qcom_sm8650 (lineage-22.2). Most have
+static inline stubs when their CONFIG_ is off.
+
+Plan for what is still missing:
+- IOMMU: the only difference between the msm-6.1 and ACK adreno_smmu_priv is a
+  trailing 'struct qcom_io_pgtable_info pgtbl_info' (the GPU context bank's
+  io_pgtable_cfg, used as a template for the per-process page tables). Add it to
+  include/linux/adreno-smmu-priv.h and fill it from arm-smmu-qcom. Implement
+  qcom_alloc/free_io_pgtable_ops on alloc_io_pgtable_ops(ARM_64_LPAE_S1),
+  qcom_arm_lpae_map_sg/unmap_pages on ops->map_pages/unmap_pages, and
+  qcom_iommu_get_context_bank_nr/get_asid_nr/qcom_skip_tlb_management from
+  what arm-smmu already knows.
+- SCM: qcom_scm_kgsl_set_smmu_aperture, the qcom_scm_dcvs_* calls of the
+  msm-adreno-tz governor and qcom_scm_pas_shutdown_retry, on scm_call2
+  (QCOM_SCM_DOWNSTREAM_API) with the msm-6.1 SMC ids.
+- Headers still missing for the newer GPUs built in: soc/qcom/crm.h,
+  linux/mailbox/qmp.h, gh_common.h; QCOM_ICC_TAG_PERF_MODE.
+- DT: kgsl-3d0 / kgsl_smmu nodes for SDM630, from the 4.19 DT.
