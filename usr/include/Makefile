@@ -27,6 +27,11 @@ no-header-test += asm/ucontext.h
 no-header-test += drm/vmwgfx_drm.h
 no-header-test += linux/am437x-vpfe.h
 no-header-test += linux/coda.h
+# msm-4.19 IPA v2 / rmnet headers: written for userspace stdint types
+no-header-test += linux/ipa_qmi_service_v01.h
+no-header-test += linux/msm_ipa.h
+no-header-test += linux/msm_rmnet.h
+no-header-test += linux/rmnet_ipa_fd_ioctl.h
 no-header-test += linux/cyclades.h
 no-header-test += linux/errqueue.h
 no-header-test += linux/hdlc/ioctl.h
