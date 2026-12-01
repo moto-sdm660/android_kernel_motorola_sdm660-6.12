@@ -70,4 +70,11 @@ source "drivers/nfc/st-nci/Kconfig"
 source "drivers/nfc/nxp-nci/Kconfig"
 source "drivers/nfc/s3fwrn5/Kconfig"
 source "drivers/nfc/st95hf/Kconfig"
+config NFC_NQ
+	tristate "QTI NCI based NFC Controller Driver for NQx (msm-4.19)"
+	depends on I2C
+	help
+	  The msm-4.19 driver for NQx (PN553...) NFC controllers: the
+	  /dev/nq-nci node the NXP NFC HAL talks NCI through.
+
 endmenu
