@@ -261,6 +261,14 @@ static void cma_heap_dma_buf_release(struct dma_buf *dmabuf)
 	kfree(buffer);
 }
 
+/* CMA heap buffers are always mapped cached */
+static int cma_heap_dma_buf_get_flags(struct dma_buf *dmabuf,
+				      unsigned long *flags)
+{
+	*flags = DMA_HEAP_FLAG_CACHED;
+	return 0;
+}
+
 static const struct dma_buf_ops cma_heap_buf_ops = {
 	.attach = cma_heap_attach,
 	.detach = cma_heap_detach,
@@ -272,6 +280,7 @@ static const struct dma_buf_ops cma_heap_buf_ops = {
 	.vmap = cma_heap_vmap,
 	.vunmap = cma_heap_vunmap,
 	.release = cma_heap_dma_buf_release,
+	.get_flags = cma_heap_dma_buf_get_flags,
 };
 
 static struct dma_buf *cma_heap_allocate(struct dma_heap *heap,
@@ -368,30 +377,36 @@ static const struct dma_heap_ops cma_heap_ops = {
 	.allocate = cma_heap_allocate,
 };
 
-static int __add_cma_heap(struct cma *cma, void *data)
+static struct dma_heap *__add_cma_heap(struct cma *cma, const char *name)
 {
 	struct cma_heap *cma_heap;
 	struct dma_heap_export_info exp_info;
 
 	cma_heap = kzalloc(sizeof(*cma_heap), GFP_KERNEL);
 	if (!cma_heap)
-		return -ENOMEM;
+		return ERR_PTR(-ENOMEM);
 	cma_heap->cma = cma;
 
-	exp_info.name = cma_get_name(cma);
+	exp_info.name = name ? name : cma_get_name(cma);
 	exp_info.ops = &cma_heap_ops;
 	exp_info.priv = cma_heap;
 
 	cma_heap->heap = dma_heap_add(&exp_info);
 	if (IS_ERR(cma_heap->heap)) {
-		int ret = PTR_ERR(cma_heap->heap);
+		struct dma_heap *heap = cma_heap->heap;
 
 		kfree(cma_heap);
-		return ret;
+		return heap;
 	}
 
-	return 0;
+	return cma_heap->heap;
 }
+
+struct dma_heap *cma_heap_add(struct cma *cma, const char *name)
+{
+	return __add_cma_heap(cma, name);
+}
+EXPORT_SYMBOL_GPL(cma_heap_add);
 
 static int add_default_cma_heap(void)
 {
@@ -399,7 +414,7 @@ static int add_default_cma_heap(void)
 	int ret = 0;
 
 	if (default_cma)
-		ret = __add_cma_heap(default_cma, NULL);
+		ret = PTR_ERR_OR_ZERO(__add_cma_heap(default_cma, NULL));
 
 	return ret;
 }

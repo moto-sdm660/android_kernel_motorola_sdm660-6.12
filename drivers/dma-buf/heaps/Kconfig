@@ -20,3 +20,13 @@ config DMABUF_HEAPS_TEGRA_VPR_INIT
 	  Initialize the reserved-memory region used by the NVIDIA Tegra Video
 	  Protection Region (VPR). This must be built into the kernel so a
 	  vendor module can provide the VPR DMA-BUF heap after early boot.
+
+config DMABUF_HEAPS_ION_COMPAT
+	bool "ION ioctl interface on top of DMA-BUF heaps"
+	depends on DMABUF_HEAPS_SYSTEM=y && OF
+	help
+	  Provide /dev/ion for vendor binaries built against ION, with both the
+	  legacy (handle based) and the 4.12+ (fd based) ioctls. Allocations
+	  come from the system heap and from CMA heaps on the reserved regions
+	  of a downstream "qcom,msm-ion" device tree node, so no ION core is
+	  needed. Say N unless you run such binaries.

@@ -370,6 +370,19 @@ static void system_heap_dma_buf_release(struct dma_buf *dmabuf)
 	kfree(buffer);
 }
 
+/*
+ * Report ION_FLAG_CACHED (bit 0) for the cached heap, so drivers written for
+ * ION buffers (qseecom) still do the cache maintenance they need.
+ */
+static int system_heap_dma_buf_get_flags(struct dma_buf *dmabuf,
+					 unsigned long *flags)
+{
+	struct system_heap_buffer *buffer = dmabuf->priv;
+
+	*flags = buffer->uncached ? 0 : DMA_HEAP_FLAG_CACHED;
+	return 0;
+}
+
 static const struct dma_buf_ops system_heap_buf_ops = {
 	.attach = system_heap_attach,
 	.detach = system_heap_detach,
@@ -381,6 +394,7 @@ static const struct dma_buf_ops system_heap_buf_ops = {
 	.vmap = system_heap_vmap,
 	.vunmap = system_heap_vunmap,
 	.release = system_heap_dma_buf_release,
+	.get_flags = system_heap_dma_buf_get_flags,
 };
 
 static struct page *alloc_largest_available(unsigned long size,
