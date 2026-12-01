@@ -158,7 +158,9 @@ msm-display-$(CONFIG_DRM_MSM_DSI_14NM_PHY) += dsi/phy/dsi_phy_14nm.o
 msm-display-$(CONFIG_DRM_MSM_DSI_10NM_PHY) += dsi/phy/dsi_phy_10nm.o
 msm-display-$(CONFIG_DRM_MSM_DSI_7NM_PHY) += dsi/phy/dsi_phy_7nm.o
 
-msm-y += $(adreno-y) $(msm-display-y)
+# KGSL provides the Adreno GPU; drm/msm keeps only the display (see DRM_MSM_GPU)
+msm-$(CONFIG_DRM_MSM_GPU) += $(adreno-y)
+msm-y += $(msm-display-y)
 
 obj-$(CONFIG_DRM_MSM)	+= msm.o
 

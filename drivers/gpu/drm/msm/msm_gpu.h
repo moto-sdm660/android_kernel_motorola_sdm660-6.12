@@ -678,9 +678,18 @@ msm_gpu_create_private_address_space(struct msm_gpu *gpu, struct task_struct *ta
 
 void msm_gpu_cleanup(struct msm_gpu *gpu);
 
+#ifdef CONFIG_DRM_MSM_GPU
 struct msm_gpu *adreno_load_gpu(struct drm_device *dev);
 void __init adreno_register(void);
 void __exit adreno_unregister(void);
+#else
+static inline struct msm_gpu *adreno_load_gpu(struct drm_device *dev)
+{
+	return NULL;
+}
+static inline void __init adreno_register(void) {}
+static inline void __exit adreno_unregister(void) {}
+#endif
 
 static inline void msm_submitqueue_put(struct msm_gpu_submitqueue *queue)
 {
