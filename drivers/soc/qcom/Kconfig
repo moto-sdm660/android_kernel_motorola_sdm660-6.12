@@ -294,5 +294,14 @@ config QCOM_PBS
 	  trigger event through PBS RAM on Qualcomm Technologies, Inc. PMICs.
 	  This module provides the APIs to the client drivers that wants to send the
 	  PBS trigger event to the PBS RAM.
+config QCOM_DIAG_QRTR_SINK
+	tristate "Drain the Qualcomm diag QRTR channels"
+	depends on QRTR
+	help
+	  Publish the diag servers (QRTR service 0x1001) the msm-4.x diag
+	  driver runs for the modem and the ADSP, and discard what they
+	  send. Without them the modem's diag task starves and the modem
+	  crashes shortly after going online. Say Y if you don't run the
+	  downstream diag driver.
 
 endmenu
