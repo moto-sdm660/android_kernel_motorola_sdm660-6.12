@@ -76,4 +76,5 @@ obj-$(CONFIG_UID_SYS_STATS)	+= uid_sys_stats.o
 obj-$(CONFIG_PKVM_SMC_FILTER)  += pkvm-smc/
 obj-$(CONFIG_PKVM_IOMMU_TEMPLATE)  += pkvm-iommu-temp/
 obj-$(CONFIG_QSEECOM)		+= qseecom/
+obj-$(CONFIG_TPS61280)		+= tps61280.o
 obj-$(CONFIG_MOTO_UTAGS)	+= utag/
