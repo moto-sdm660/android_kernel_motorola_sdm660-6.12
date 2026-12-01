@@ -235,6 +235,14 @@ config QCOM_Q6V5_PAS
 	  CDSP (Compute DSP), MPSS (Modem Peripheral SubSystem), and
 	  SLPI (Sensor Low Power Island).
 
+config QCOM_MSM_SUBSYS_COMPAT
+	tristate "msm-4.x subsystem interface for Qualcomm remoteprocs"
+	depends on REMOTEPROC && OF
+	help
+	  Provide the /sys/bus/msm_subsys devices and /dev/subsys_<name>
+	  nodes that Qualcomm vendor binaries of the msm-4.x era use to
+	  find the DSPs and keep them running, on top of remoteproc.
+
 config QCOM_Q6V5_WCSS
 	tristate "Qualcomm Hexagon based WCSS Peripheral Image Loader"
 	depends on OF && ARCH_QCOM
