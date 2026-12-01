@@ -164,4 +164,13 @@ config UIO_DFL
 	    opae-sdk/tools/libopaeuio/
 
 	  If you compile this as a module, it will be called uio_dfl.
+config UIO_MSM_SHAREDMEM
+	bool "MSM shared memory driver"
+	depends on QCOM_SCM
+	select QCOM_QMI_HELPERS
+	help
+	  Shared memory for msm-4.x era vendor binaries: exposes the rmtfs
+	  buffer the modem uses for its EFS as the "rmtfs" UIO device that
+	  rmt_storage maps, and answers the modem's RFSA QMI queries.
+
 endif
