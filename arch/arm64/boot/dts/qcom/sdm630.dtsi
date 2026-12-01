@@ -557,6 +557,13 @@
 			interrupt-controller;
 			#interrupt-cells = <2>;
 		};
+
+		/* WLAN firmware fatal error / early crash, for icnss */
+		smp2p_wlan_1_in: wlan-1-in {
+			qcom,entry-name = "wlan";
+			interrupt-controller;
+			#interrupt-cells = <2>;
+		};
 	};
 
 	soc {

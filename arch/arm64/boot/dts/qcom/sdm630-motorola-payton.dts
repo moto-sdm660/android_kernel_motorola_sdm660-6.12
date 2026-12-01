@@ -19,6 +19,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/input/gpio-keys.h>
+#include <dt-bindings/leds/common.h>
 
 /delete-node/ &zap_shader_region;
 
@@ -31,12 +32,211 @@
 	qcom,msm-id = <318 0>;
 	qcom,board-id = <0x41 0x81a0>, <0x41 0x82a0>, <0x42 0x82a0>, <0x42 0x82b0>;
 
+	/* HX40, 3000 mAh, 4.4 V; up to 3 A in the normal temperature zone */
+	battery: battery {
+		compatible = "simple-battery";
+
+		charge-full-design-microamp-hours = <3000000>;
+		constant-charge-current-max-microamp = <3000000>;
+		voltage-min-design-microvolt = <3200000>;
+		voltage-max-design-microvolt = <4400000>;
+	};
+
 	aliases {
 		/delete-property/ mmc2;
 		mmc0 = &sdhc_1;	/* eMMC: mmcblk0, as on stock */
 		mmc1 = &sdhc_2;
+		/* Bluetooth UART: ttyMSM1, linked to the ttyHS0 the BT HAL opens */
+		serial1 = &blsp2_uart1;
 	};
 
+	qcom,ion {
+		compatible = "qcom,msm-ion";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,ion-heap@25 {
+			reg = <25>;
+			qcom,ion-heap-type = "SYSTEM";
+		};
+
+		qcom,ion-heap@22 {
+			reg = <22>;
+			memory-region = <&adsp_mem>;
+			qcom,ion-heap-type = "DMA";
+		};
+
+		qcom,ion-heap@27 {
+			reg = <27>;
+			memory-region = <&qseecom_mem>;
+			qcom,ion-heap-type = "DMA";
+		};
+	};
+
+	/*
+	 * msm-4.x interfaces the modem userspace expects: the rmtfs buffer
+	 * as UIO for rmt_storage (+ the RFSA QMI service), and
+	 * /dev/subsys_<name> for pm-service to boot the modem.
+	 */
+	qcom,rmtfs_sharedmem@85e00000 {
+		compatible = "qcom,sharedmem-uio";
+		reg = <0x0 0x85e00000 0x0 0x200000>;
+		reg-names = "rmtfs";
+		qcom,client-id = <0x00000001>;
+	};
+
+	/*
+	 * IPA v2.6L with the msm-4.19 driver (SPS BAM transport), as on the
+	 * stock kernel minus the SMMU context banks: payton runs the IPA in
+	 * S1 bypass, so it DMAs with physical addresses.
+	 */
+	qcom,sps {
+		compatible = "qcom,msm-sps-4k";
+		qcom,pipe-attr-ee;
+	};
+
+	ipa_hw: qcom,ipa@14780000 {
+		compatible = "qcom,ipa";
+		reg = <0x0 0x14780000 0x0 0x4effc>, <0x0 0x14784000 0x0 0x26934>;
+		reg-names = "ipa-base", "bam-base";
+		interrupts = <GIC_SPI 333 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "ipa-irq", "bam-irq";
+		qcom,ipa-hw-ver = <6>; /* IPA core version = IPAv2.6L */
+		qcom,ipa-hw-mode = <0>; /* IPA hw type = Normal */
+		qcom,wan-rx-ring-size = <192>;
+		qcom,lan-rx-ring-size = <192>;
+		/* AP, WLAN and uC streams; identity (S1 bypass) as on msm-4.19 */
+		iommus = <&anoc2_smmu 0x19c0>,
+			 <&anoc2_smmu 0x19c1>,
+			 <&anoc2_smmu 0x19c2>;
+		/* msm-4.19: core_clk + AGGR2_NOC_SMMU_CLK, the NoC the IPA sits on */
+		clocks = <&rpmcc RPM_SMD_IPA_CLK>,
+			 <&rpmcc RPM_SMD_AGGR2_NOC_CLK>;
+		clock-names = "core_clk", "smmu_clk";
+		qcom,ee = <0>;
+		qcom,use-ipa-tethering-bridge;
+		qcom,modem-cfg-emb-pipe-flt;
+		qcom,ipa-wdi2;
+		qcom,use-dma-zone;
+		qcom,rx-polling-sleep-ms = <1>;
+		qcom,ipa-polling-iteration = <40>;
+	};
+
+	qcom,rmnet-ipa {
+		compatible = "qcom,rmnet-ipa";
+		qcom,rmnet-ipa-ssr;
+		qcom,ipa-platform-type-msm;
+		qcom,ipa-advertise-sg-support;
+		qcom,ipa-napi-enable;
+	};
+
+	/*
+	 * WCN3990 WLAN, for the QTI icnss2 platform driver + qcacld-3.0
+	 * (msm-4.19 sdm630 values). Its copy engines DMA through the anoc2
+	 * SMMU: identity domain, the S1 bypass of the stock "bypass" mode.
+	 */
+	icnss: qcom,icnss@18800000 {
+		compatible = "qcom,icnss";
+		reg = <0x0 0x18800000 0x0 0x800000>,
+		      <0x0 0xb0000000 0x0 0x10000>;
+		reg-names = "membase", "smmu_iova_ipa";
+		iommus = <&anoc2_smmu 0x1a00>,
+			 <&anoc2_smmu 0x1a01>;
+		/* msm-4.19 held the anoc2 SMMU's AGGR2_NOC clock with WLAN up */
+		clocks = <&rpmcc RPM_SMD_RF_CLK1_PIN>,
+			 <&rpmcc RPM_SMD_AGGR2_NOC_CLK>;
+		clock-names = "cxo_ref_clk_pin", "aggre2_noc";
+		interrupts = <GIC_SPI 413 IRQ_TYPE_LEVEL_HIGH>,   /* CE0 */
+			     <GIC_SPI 414 IRQ_TYPE_LEVEL_HIGH>,   /* CE1 */
+			     <GIC_SPI 415 IRQ_TYPE_LEVEL_HIGH>,   /* CE2 */
+			     <GIC_SPI 416 IRQ_TYPE_LEVEL_HIGH>,   /* CE3 */
+			     <GIC_SPI 417 IRQ_TYPE_LEVEL_HIGH>,   /* CE4 */
+			     <GIC_SPI 418 IRQ_TYPE_LEVEL_HIGH>,   /* CE5 */
+			     <GIC_SPI 420 IRQ_TYPE_LEVEL_HIGH>,   /* CE6 */
+			     <GIC_SPI 421 IRQ_TYPE_LEVEL_HIGH>,   /* CE7 */
+			     <GIC_SPI 422 IRQ_TYPE_LEVEL_HIGH>,   /* CE8 */
+			     <GIC_SPI 423 IRQ_TYPE_LEVEL_HIGH>,   /* CE9 */
+			     <GIC_SPI 424 IRQ_TYPE_LEVEL_HIGH>,   /* CE10 */
+			     <GIC_SPI 425 IRQ_TYPE_LEVEL_HIGH>;   /* CE11 */
+		qcom,hyp_enabled;
+		vdd-cx-mx-supply = <&vreg_l5a_0p848>;
+		vdd-1.8-xo-supply = <&vreg_l9a_1p8>;
+		vdd-1.3-rfa-supply = <&vreg_l6a_1p3>;
+		vdd-3.3-ch0-supply = <&vreg_l19a_3p3>;
+		qcom,vdd-cx-mx-config = <848000 848000>;
+		qcom,vdd-1.8-xo-config = <1804000 1896000>;
+		qcom,vdd-1.3-rfa-config = <1304000 1368000>;
+		qcom,vdd-3.3-ch0-config = <3312000 3400000>;
+		qcom,wlan-msa-memory = <0x100000>;
+		qcom,wlan-msa-fixed-region = <&wlan_msa_mem>;
+
+		qcom,smp2p_map_wlan_1_in {
+			interrupts-extended = <&smp2p_wlan_1_in 0 0>,
+					      <&smp2p_wlan_1_in 1 0>;
+			interrupt-names = "qcom,smp2p-force-fatal-error",
+					  "qcom,smp2p-early-crash-ind";
+		};
+	};
+
+	/* WCN3990 Bluetooth power, for the msm-4.19 btpower driver (stock values) */
+	bt_wcn3990 {
+		compatible = "qca,wcn3990";
+		qca,bt-vdd-core-supply = <&vreg_l9a_1p8>;
+		qca,bt-vdd-pa-supply = <&vreg_l6a_1p3>;
+		qca,bt-vdd-ldo-supply = <&vreg_l19a_3p3>;
+		qca,bt-chip-pwd-supply = <&vreg_bob>;
+		clocks = <&rpmcc RPM_SMD_RF_CLK1_PIN>;
+		clock-names = "rf_clk1";
+
+		qca,bt-vdd-core-voltage-level = <1800000 1900000>;
+		qca,bt-vdd-pa-voltage-level = <1304000 1370000>;
+		qca,bt-vdd-ldo-voltage-level = <3312000 3400000>;
+		qca,bt-chip-pwd-voltage-level = <3600000 3600000>;
+
+		qca,bt-vdd-core-current-level = <1>; /* LPM/PFM */
+		qca,bt-vdd-pa-current-level = <1>; /* LPM/PFM */
+		qca,bt-vdd-ldo-current-level = <1>; /* LPM/PFM */
+	};
+
+	/* Motorola utags (/proc/config, /proc/hw) and surface temperatures */
+	utags {
+		compatible = "mmi,utags";
+		mmi,main-utags = "/dev/block/bootdevice/by-name/utags";
+		mmi,backup-utags = "/dev/block/bootdevice/by-name/utagsBackup";
+	};
+
+	hw {
+		compatible = "mmi,utags";
+		mmi,dir-name = "hw";
+		mmi,main-utags = "/dev/block/bootdevice/by-name/hw";
+	};
+
+	sys_temp_support {
+		compatible = "mmi,sys-temp";
+		mmi,temperature-names = "front_temp", "back_temp";
+	};
+
+	msm-subsys {
+		compatible = "qcom,msm-subsys-compat";
+		remoteprocs = <&remoteproc_mss>, <&adsp_pil>;
+		remoteproc-names = "modem", "adsp";
+	};
+
+	/* As on the stock kernel (the crypto engine clocks stay with TZ) */
+	qseecom@86d00000 {
+		compatible = "qcom,qseecom";
+		reg = <0x0 0x86d00000 0x0 0x2200000>;
+		reg-names = "secapp-region";
+		qcom,hlos-num-ce-hw-instances = <1>;
+		qcom,hlos-ce-hw-instance = <0>;
+		qcom,qsee-ce-hw-instance = <0>;
+		qcom,disk-encrypt-pipe-pair = <2>;
+		qcom,no-clock-support;
+		qcom,qsee-reentrancy-support = <2>;
+	};
+
+	/* This part enables graphical output via bootloader-enabled display */
 	chosen {
 		bootargs = "earlycon=tty0 console=tty0";
 
@@ -53,7 +253,12 @@
 			height = <1920>;
 			stride = <(1080 * 4)>;
 			format = "a8r8g8b8";
-			status = "okay";
+			/*
+			 * drm/msm drives the display now. With simpledrm around
+			 * msm ends up as card1 after kicking it out, and the
+			 * composer opens card0.
+			 */
+			status = "disabled";
 		};
 	};
 
@@ -74,6 +279,9 @@
 		regulator-always-on;
 		regulator-boot-on;
 	};
+
+
+
 
 	gpio-keys {
 		compatible = "gpio-keys";
@@ -123,6 +331,74 @@
 
 &adsp_pil {
 	firmware-name = "adsp.mdt";
+	/* Booted by init.qcom.rc once the firmware partition is mounted */
+	qcom,sysfs-boot-name = "boot_adsp";
+};
+
+&remoteproc_mss {
+	/* On the modem partition, served by ueventd from firmware_mnt */
+	firmware-name = "mba.mbn", "modem.mdt";
+
+	status = "okay";
+};
+
+&blsp2_dma {
+	status = "okay";
+};
+
+/*
+ * The aggregate NoC 2 SMMU fronts the WLAN copy engines and the IPA (and
+ * SLIMbus). Left to the bootloader, WLAN DMA got AXI errors and the IPA
+ * hung the SoC. Masters without a DT entry (USB) stay in bypass:
+ * CONFIG_ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT is off for payton.
+ */
+&anoc2_smmu {
+	/*
+	 * The firmware owns some of its context banks (kgsl21 hung the
+	 * initcalls resetting them): keep them, like msm-4.19 did.
+	 */
+	qcom,skip-init;
+	status = "okay";
+};
+
+&blsp2_uart1 {
+	status = "okay";
+};
+
+&pm660_charger {
+	monitored-battery = <&battery>;
+
+	status = "okay";
+};
+
+&pm660_fg {
+	monitored-battery = <&battery>;
+	power-supplies = <&pm660_charger>;
+
+	status = "okay";
+};
+
+&pm660_rradc {
+	status = "okay";
+};
+
+
+
+
+
+
+
+/* ION heaps for the msm ION users (QSEECom, ADSP), as on the stock kernel */
+&adsp_mem {
+	compatible = "shared-dma-pool";
+	/delete-property/ no-map;
+	reusable;
+};
+
+&qseecom_mem {
+	compatible = "shared-dma-pool";
+	/delete-property/ no-map;
+	reusable;
 };
 
 &pon {
@@ -501,8 +777,65 @@
 };
 
 &tlmm {
-	/* 0-3: BLSP1 SPI, owned by TZ (fingerprint) */
-	gpio-reserved-ranges = <0 4>, <8 4>;
+	/*
+	 * 0-3: BLSP1 SPI, owned by TZ (fingerprint). 8-9 kept reserved; 10-11
+	 * are BLSP1 I2C3 (touchscreen).
+	 */
+	gpio-reserved-ranges = <0 4>, <8 2>;
+
+	sx9310_irq_default: sx9310-irq-default-state {
+		pins = "gpio75";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	tps61280_en_default: tps61280-en-default-state {
+		pins = "gpio97";
+		function = "gpio";
+		drive-strength = <16>;
+		output-high;
+	};
+
+	nfc_int_active: nfc-int-active-state {
+		pins = "gpio28";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	nfc_int_suspend: nfc-int-suspend-state {
+		pins = "gpio28";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	nfc_enable_active: nfc-enable-active-state {
+		pins = "gpio29", "gpio30", "gpio31";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	nfc_enable_suspend: nfc-enable-suspend-state {
+		pins = "gpio29", "gpio30", "gpio31";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	/* FPC1020 fingerprint sensor supplies (LDO enables), as on stock */
+	fps_ldo_en_default: fps-ldo-en-default-state {
+		pins = "gpio60", "gpio61";
+		function = "gpio";
+		drive-strength = <16>;
+		output-high;
+	};
+
+
+
+
 
 };
 
@@ -533,38 +866,501 @@
 	};
 };
 
-/* Adreno 508 through freedreno (the mainline msm DRM driver) */
+/*
+ * Adreno 508 through KGSL (Qualcomm's driver, as on the stock kernel), not the
+ * mainline msm DRM driver: the Android vendor blobs talk to KGSL.
+ */
 &gpucc {
 	status = "okay";
 };
 
 &kgsl_smmu {
+	/*
+	 * As on the stock kernel, the GPU SMMU sits in the GPU CX GDSC, not
+	 * in GX: KGSL collapses GX between frames, and the SMMU has to keep
+	 * its context banks (and stop powering GX up behind KGSL's back).
+	 */
+	power-domains = <&gpucc GPU_CX_GDSC>;
 	/* The firmware owns some of its context banks, as on the stock kernel */
 	qcom,skip-init;
 	status = "okay";
 };
 
-&adreno_gpu {
-	/*
-	 * GPU only: the display isn't driven by drm/msm (no MDSS node enabled),
-	 * "amd,imageon" makes msm register a headless DRM device for it.
-	 */
-	compatible = "qcom,adreno-508.0", "qcom,adreno", "amd,imageon";
-	/*
-	 * payton's speed bin fuse reads a value none of the OPPs list, so the
-	 * GPU ran at a default clock with no voltage vote. The stock kernel
-	 * uses the default table up to 775 MHz: let a5xx pick its default bin.
-	 */
-	/delete-property/ nvmem-cells;
-	/delete-property/ nvmem-cell-names;
+/* Display: MDP5 + DSI0 with the Tianma 1080p video mode panel */
+&mmss_smmu {
+	/* As for the GPU SMMU, leave the firmware's context banks alone */
+	qcom,skip-init;
+	status = "okay";
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdp {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l1a_1p225>;
 	status = "okay";
 
-	zap-shader {
-		memory-region = <&zap_shader_region>;
+	panel@0 {
+		compatible = "motorola,payton-panel-tianma";
+		reg = <0>;
+
+		vddio-supply = <&vreg_l11a_1p8>;
+		reset-gpios = <&tlmm 53 GPIO_ACTIVE_LOW>;
+		backlight = <&pm660l_wled>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	remote-endpoint = <&panel_in>;
+	data-lanes = <0 1 2 3>;
+};
+
+&mdss_dsi0_phy {
+	vcca-supply = <&vreg_l1b_0p925>;
+	status = "okay";
+};
+
+&pm660l_wled {
+	/* strings 1-3, OVP 18.1 V, CABC from the panel (downstream values) */
+	qcom,enabled-strings = <0 1 2>;
+	qcom,ovp-millivolt = <18100>;
+	qcom,cabc;
+	status = "okay";
+};
+
+/* Touchscreen: FocalTech FT8716 (in the panel's driver IC) */
+&blsp_i2c3 {
+	status = "okay";
+
+	touchscreen@38 {
+		compatible = "edt,edt-ft5506";
+		reg = <0x38>;
+		interrupts-extended = <&tlmm 67 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 66 GPIO_ACTIVE_LOW>;
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <1920>;
+	};
+};
+
+/ {
+soc {
+	/*
+	 * FPC1020 fingerprint sensor: the SPI bus belongs to TZ, Linux only
+	 * powers it and forwards the IRQ. The Motorola HAL looks for this
+	 * device's modalias under /sys/devices/platform/soc.
+	 */
+	fpc_fpc1020 {
+		compatible = "fpc,fpc1020";
+		irq = <&tlmm 72 0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&fps_ldo_en_default>;
+	};
+
+	msm_gpu: qcom,kgsl-3d0@5000000 {
+		label = "kgsl-3d0";
+		compatible = "qcom,kgsl-3d0", "qcom,kgsl-3d";
+		reg = <0x05000000 0x40000>, <0x00780000 0x6220>;
+		reg-names = "kgsl_3d0_reg_memory", "qfprom_memory";
+		interrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "kgsl_3d0_irq";
+
+		qcom,chipid = <0x05000800>;
+		qcom,initial-pwrlevel = <0>;
+		qcom,idle-timeout = <80>;
+		qcom,highest-bank-bit = <14>;
+		qcom,snapshot-size = <1048576>;
+		qcom,gpu-quirk-dp2clockgating-disable;
+		qcom,gpu-quirk-lmloadkill-disable;
+
+		clocks = <&gpucc GPUCC_GFX3D_CLK>,
+			 <&gcc GCC_GPU_CFG_AHB_CLK>,
+			 <&gpucc GPUCC_RBBMTIMER_CLK>,
+			 <&gcc GCC_GPU_BIMC_GFX_CLK>,
+			 <&gcc GCC_BIMC_GFX_CLK>,
+			 <&gpucc GPUCC_RBCPR_CLK>;
+		clock-names = "core_clk", "iface_clk", "rbbmtimer_clk",
+			      "mem_clk", "alt_mem_iface_clk", "rbcpr_clk";
+
+		/* GDSCs as genpds (gpucc-sdm660), see kgsl_pwrctrl */
+		power-domains = <&gpucc GPU_CX_GDSC>, <&gpucc GPU_GX_GDSC>,
+				<&rpmpd SDM660_VDDCX>, <&rpmpd SDM660_VDDMX>;
+		power-domain-names = "cx", "gx", "vddcx", "vddmx";
+
+		/* The stock msm-bus "grp3d" vectors, in KB/s */
+		interconnects = <&bimc MASTER_OXILI &bimc SLAVE_EBI>;
+		interconnect-names = "gpu_icc_path";
+		qcom,bus-table-ddr = <0 400000 600000 800000 1200000 1648000
+				      2188000 2724000 3072000 4068000 5184000
+				      5412000 6220000 7216000>;
+
+		zap-shader {
+			memory-region = <&zap_shader_region>;
+		};
+
 		/*
-		 * On the modem partition (/vendor/firmware_mnt/image): found by
-		 * ueventd through the firmware sysfs fallback.
+		 * Bring-up: only the levels up to 370 MHz, until something
+		 * scales the GFX rail voltage (CPR on the stock kernel).
+		 * qcom,level is the RPMh voltage vote of A6xx and newer:
+		 * KGSL requires it but doesn't use it on A5xx.
 		 */
-		firmware-name = "a508_zap.mdt";
+		qcom,gpu-pwrlevels {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "qcom,gpu-pwrlevels";
+
+			qcom,gpu-pwrlevel@0 {
+				reg = <0>;
+				qcom,gpu-freq = <370000000>;
+				qcom,level = <0>;
+				qcom,bus-freq = <5>;
+				qcom,bus-min = <4>;
+				qcom,bus-max = <7>;
+			};
+
+			qcom,gpu-pwrlevel@1 {
+				reg = <1>;
+				qcom,gpu-freq = <240000000>;
+				qcom,level = <0>;
+				qcom,bus-freq = <3>;
+				qcom,bus-min = <3>;
+				qcom,bus-max = <5>;
+			};
+
+			qcom,gpu-pwrlevel@2 {
+				reg = <2>;
+				qcom,gpu-freq = <160000000>;
+				qcom,level = <0>;
+				qcom,bus-freq = <3>;
+				qcom,bus-min = <2>;
+				qcom,bus-max = <4>;
+			};
+
+			qcom,gpu-pwrlevel@3 {
+				reg = <3>;
+				qcom,gpu-freq = <19200000>;
+				qcom,level = <0>;
+				qcom,bus-freq = <0>;
+				qcom,bus-min = <0>;
+				qcom,bus-max = <0>;
+			};
+		};
+	};
+
+	kgsl_msm_iommu: qcom,kgsl-iommu@5040000 {
+		compatible = "qcom,kgsl-smmu-v2";
+		reg = <0x05040000 0x10000>;
+		qcom,protect = <0x40000 0x10000>;
+		qcom,micro-mmu-control = <0x6000>;
+		clocks = <&gcc GCC_GPU_CFG_AHB_CLK>,
+			 <&gcc GCC_GPU_BIMC_GFX_CLK>,
+			 <&gcc GCC_BIMC_GFX_CLK>;
+		clock-names = "iface_clk", "mem_clk", "alt_mem_iface_clk";
+		qcom,secure_align_mask = <0xfff>;
+
+		gfx3d_user: gfx3d_user {
+			compatible = "qcom,smmu-kgsl-cb";
+			label = "gfx3d_user";
+			iommus = <&kgsl_smmu 0>;
+			qcom,gpu-offset = <0x48000>;
+		};
+	};
+};
+};
+
+/*
+ * msm-4.19 PMIC peripherals with downstream drivers: the vibrator (QTI
+ * haptics, ERM 2.75 V as on payton's stock DT), the flash/torch LEDs
+ * (qpnp-flash-v2) and the PM660L revid they need. Blocks copied from the
+ * msm-4.19 pm660.dtsi/pm660l.dtsi.
+ */
+&spmi_bus {
+	pmic@1 {
+		pm660_haptics: qcom,haptic@c000 {
+			compatible = "qcom,pm660-haptics";
+			reg = <0xc000 0x100>;
+			interrupts = <0x1 0xc0 0x0 IRQ_TYPE_EDGE_BOTH>,
+				     <0x1 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
+			interrupt-names = "hap-sc-irq", "hap-play-irq";
+			qcom,actuator-type = "erm";	/* payton */
+			qcom,vmax-mv = <2750>;	/* payton */
+			qcom,play-rate-us = <6667>;
+			qcom,lra-resonance-sig-shape = "sine";
+			qcom,lra-auto-resonance-mode = "qwd";
+			qcom,lra-allow-variable-play-rate;
+
+			wf_0 {
+				/* CLICK */
+				qcom,effect-id = <0>;
+				qcom,wf-vmax-mv = <3600>;
+				qcom,wf-pattern = [3e 3e 3e];
+				qcom,wf-play-rate-us = <6667>;
+				qcom,wf-brake-pattern = [01 00 00 00];
+				qcom,lra-auto-resonance-disable;
+			};
+			wf_1 {
+				/* DOUBLE CLICK */
+				qcom,effect-id = <1>;
+				qcom,wf-vmax-mv = <3600>;
+				qcom,wf-pattern = [7e 7e 02 02 02 02 02 02];
+				qcom,wf-play-rate-us = <7143>;
+				qcom,wf-repeat-count = <2>;
+				qcom,wf-s-repeat-count = <1>;
+				qcom,lra-auto-resonance-disable;
+			};
+			wf_2 {
+				/* TICK */
+				qcom,effect-id = <2>;
+				qcom,wf-vmax-mv = <3600>;
+				qcom,wf-pattern = [7e 7e];
+				qcom,wf-play-rate-us = <4000>;
+				qcom,lra-auto-resonance-disable;
+			};
+			wf_3 {
+				/* THUD */
+				qcom,effect-id = <3>;
+				qcom,wf-vmax-mv = <3600>;
+				qcom,wf-pattern = [7e 7e 7e];
+				qcom,wf-play-rate-us = <6667>;
+				qcom,lra-auto-resonance-disable;
+			};
+			wf_4 {
+				/* POP */
+				qcom,effect-id = <4>;
+				qcom,wf-vmax-mv = <3600>;
+				qcom,wf-pattern = [7e 7e];
+				qcom,wf-play-rate-us = <5000>;
+				qcom,lra-auto-resonance-disable;
+			};
+			wf_5 {
+				/* HEAVY CLICK */
+				qcom,effect-id = <5>;
+				qcom,wf-vmax-mv = <3600>;
+				qcom,wf-pattern = [7e 7e 7e];
+				qcom,wf-play-rate-us = <6667>;
+				qcom,wf-brake-pattern = [03 00 00 00];
+				qcom,lra-auto-resonance-disable;
+			};
+		};
+	};
+
+	pmic@2 {
+		pm660l_revid: revid@100 {
+			compatible = "qcom,qpnp-revid";
+			reg = <0x100 0x100>;
+		};
+	};
+
+	pmic@3 {
+		flash_led: qcom,leds@d300 {
+			compatible = "qcom,qpnp-flash-led-v2";
+			reg = <0xd300 0x100>;
+			label = "flash";
+			interrupts = <0x3 0xd3 0x0 IRQ_TYPE_EDGE_RISING>,
+					<0x3 0xd3 0x3 IRQ_TYPE_EDGE_RISING>,
+					<0x3 0xd3 0x4 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "led-fault-irq",
+					"all-ramp-down-done-irq",
+					"all-ramp-up-done-irq";
+			qcom,hdrm-auto-mode;
+			qcom,short-circuit-det;
+			qcom,open-circuit-det;
+			qcom,vph-droop-det;
+			qcom,thermal-derate-en;
+			qcom,thermal-derate-current = <200 500 1000>;
+			qcom,isc-delay = <192>;
+			qcom,pmic-revid = <&pm660l_revid>;
+
+			pm660l_flash0: qcom,flash_0 {
+				label = "flash";
+				qcom,led-name = "led:flash_0";
+				qcom,max-current = <1500>;
+				qcom,default-led-trigger = "flash0_trigger";
+				qcom,id = <0>;
+				qcom,current-ma = <1000>;
+				qcom,duration-ms = <1280>;
+				qcom,ires-ua = <12500>;
+				qcom,hdrm-voltage-mv = <325>;
+				qcom,hdrm-vol-hi-lo-win-mv = <100>;
+			};
+
+			pm660l_flash1: qcom,flash_1 {
+				label = "flash";
+				qcom,led-name = "led:flash_1";
+				qcom,max-current = <1500>;
+				qcom,default-led-trigger = "flash1_trigger";
+				qcom,id = <1>;
+				qcom,current-ma = <1000>;
+				qcom,duration-ms = <1280>;
+				qcom,ires-ua = <12500>;
+				qcom,hdrm-voltage-mv = <325>;
+				qcom,hdrm-vol-hi-lo-win-mv = <100>;
+			};
+
+			pm660l_flash2: qcom,flash_2 {
+				label = "flash";
+				qcom,led-name = "led:flash_2";
+				qcom,max-current = <750>;
+				qcom,default-led-trigger = "flash2_trigger";
+				qcom,id = <2>;
+				qcom,current-ma = <500>;
+				qcom,duration-ms = <1280>;
+				qcom,ires-ua = <12500>;
+				qcom,hdrm-voltage-mv = <325>;
+				qcom,hdrm-vol-hi-lo-win-mv = <100>;
+			};
+
+			pm660l_torch0: qcom,torch_0 {
+				label = "torch";
+				qcom,led-name = "led:torch_0";
+				qcom,max-current = <500>;
+				qcom,default-led-trigger = "torch0_trigger";
+				qcom,id = <0>;
+				qcom,current-ma = <300>;
+				qcom,ires-ua = <12500>;
+				qcom,hdrm-voltage-mv = <325>;
+				qcom,hdrm-vol-hi-lo-win-mv = <100>;
+			};
+
+			pm660l_torch1: qcom,torch_1 {
+				label = "torch";
+				qcom,led-name = "led:torch_1";
+				qcom,max-current = <500>;
+				qcom,default-led-trigger = "torch1_trigger";
+				qcom,id = <1>;
+				qcom,current-ma = <300>;
+				qcom,ires-ua = <12500>;
+				qcom,hdrm-voltage-mv = <325>;
+				qcom,hdrm-vol-hi-lo-win-mv = <100>;
+			};
+
+			pm660l_torch2: qcom,torch_2 {
+				label = "torch";
+				qcom,led-name = "led:torch_2";
+				qcom,max-current = <500>;
+				qcom,default-led-trigger = "torch2_trigger";
+				qcom,id = <2>;
+				qcom,current-ma = <300>;
+				qcom,ires-ua = <12500>;
+				qcom,hdrm-voltage-mv = <325>;
+				qcom,hdrm-vol-hi-lo-win-mv = <100>;
+			};
+
+			pm660l_switch0: qcom,led_switch_0 {
+				label = "switch";
+				qcom,led-name = "led:switch_0";
+				qcom,led-mask = <3>;
+				qcom,default-led-trigger = "switch0_trigger";
+			};
+
+			pm660l_switch1: qcom,led_switch_1 {
+				label = "switch";
+				qcom,led-name = "led:switch_1";
+				qcom,led-mask = <4>;
+				qcom,default-led-trigger = "switch1_trigger";
+			};
+		};
+	};
+};
+
+/* RGB notification LED through the mainline LPG (red/green/blue as on stock) */
+&pm660l_lpg {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	/* kgsl35: "invalid power source" without it, so no LED at all (as sony nile) */
+	qcom,power-source = <1>;
+	status = "okay";
+
+	led@1 {
+		reg = <1>;
+		color = <LED_COLOR_ID_BLUE>;
+		label = "blue";
+	};
+
+	led@2 {
+		reg = <2>;
+		color = <LED_COLOR_ID_GREEN>;
+		label = "green";
+	};
+
+	led@3 {
+		reg = <3>;
+		color = <LED_COLOR_ID_RED>;
+		label = "red";
+	};
+};
+
+/* SAR sensor and the TPS61280 boost (BLSP1 QUP2) */
+&blsp_i2c2 {
+	status = "okay";
+
+	sx9310@28 {
+		compatible = "semtech,sx9310";
+		reg = <0x28>;
+		cap_vdd-supply = <&vreg_l8b_3p3>;
+		cap_svdd-supply = <&vreg_l13a_1p8>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <75 IRQ_TYPE_LEVEL_LOW>;
+		gpios = <&tlmm 75 GPIO_ACTIVE_LOW>; /* IRQ */
+		pinctrl-names = "default";
+		pinctrl-0 = <&sx9310_irq_default>;
+		reg_array_len = <6>;
+		reg_array_val = <0x10 0x24 0x12 0x0B 0x13 0x03
+			0x15 0xCA 0x19 0x20 0x30 0x02>;
+	};
+
+	/* P2A boards; absent ones just fail to probe */
+	tps61280@75 {
+		compatible = "ti,tps61280";
+		reg = <0x75>;
+		ti,config = <0x0D>;
+		ti,vout-floor = <0x0D>;
+		ti,vout-roof = <0x19>;
+		ti,ilim = <0x0F>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&tps61280_en_default>;
+	};
+};
+
+/* NFC: NXP PN553 (BLSP2 QUP2) */
+&blsp_i2c6 {
+	status = "okay";
+
+	nq@28 {
+		compatible = "qcom,nq-nci";
+		reg = <0x28>;
+		qcom,nq-irq = <&tlmm 28 0x00>;
+		qcom,nq-ven = <&tlmm 29 0x00>;
+		qcom,nq-firm = <&tlmm 30 0x00>;
+		qcom,nq-clkreq = <&pm660_gpios 4 0x00>;
+		qcom,nq-esepwr = <&tlmm 31 0x00>;
+		interrupt-parent = <&tlmm>;
+		qcom,clk-src = "BBCLK3";
+		interrupts = <28 IRQ_TYPE_NONE>;
+		interrupt-names = "nfc_irq";
+		pinctrl-names = "nfc_active", "nfc_suspend";
+		pinctrl-0 = <&nfc_int_active &nfc_enable_active &nfc_clk_default>;
+		pinctrl-1 = <&nfc_int_suspend &nfc_enable_suspend>;
+		clocks = <&rpmcc RPM_SMD_LN_BB_CLK3>;
+		clock-names = "ref_clk";
+	};
+};
+
+&pm660_gpios {
+	nfc_clk_default: nfc-clk-default-state {
+		pins = "gpio4";
+		function = "normal";
+		input-enable;
+		power-source = <1>;
 	};
 };
