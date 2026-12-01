@@ -505,4 +505,12 @@ config BT_INTEL_PCIE
 
 	  Say Y here to compiler support for Intel Bluetooth PCIe device into
 	  the kernel or say M to compile it as module (btintel_pcie)
+config MSM_BT_POWER
+	bool "MSM Bluetooth Power Control (msm-4.19)"
+	depends on ARCH_QCOM && RFKILL
+	help
+	  The msm-4.19 Bluetooth power driver: /dev/btpower and the rfkill
+	  switch the Qualcomm Bluetooth HAL uses to power the WCN3990
+	  (regulators and RF clock) on and off.
+
 endmenu
