@@ -117,6 +117,11 @@ struct qcom_adsp {
 
 	struct qcom_scm_pas_metadata pas_metadata;
 	struct qcom_scm_pas_metadata dtb_pas_metadata;
+
+	/* Downstream style /sys/kernel/<name>/boot, see adsp_sysfs_boot_init() */
+	struct kobject *boot_kobj;
+	struct kobj_attribute boot_attr;
+	struct work_struct boot_work;
 };
 
 static void adsp_segment_dump(struct rproc *rproc, struct rproc_dump_segment *segment,
@@ -607,6 +612,78 @@ static int adsp_alloc_memory_region(struct qcom_adsp *adsp)
 	return 0;
 }
 
+/*
+ * Android userspace for msm-4.x kernels boots the DSPs itself, once the
+ * firmware partition is mounted, with "write /sys/kernel/boot_adsp/boot 1"
+ * in init.qcom.rc. With "qcom,sysfs-boot-name" in DT, keep the remoteproc
+ * from booting at probe (its firmware isn't reachable that early) and
+ * provide that file instead.
+ */
+static void adsp_sysfs_boot_work(struct work_struct *work)
+{
+	struct qcom_adsp *adsp = container_of(work, struct qcom_adsp, boot_work);
+	int ret;
+
+	ret = rproc_boot(adsp->rproc);
+	if (ret)
+		dev_err(adsp->dev, "boot from sysfs failed: %d\n", ret);
+}
+
+static ssize_t adsp_sysfs_boot_store(struct kobject *kobj,
+				     struct kobj_attribute *attr,
+				     const char *buf, size_t count)
+{
+	struct qcom_adsp *adsp = container_of(attr, struct qcom_adsp, boot_attr);
+	bool boot;
+
+	if (kstrtobool(buf, &boot))
+		return -EINVAL;
+
+	if (boot && adsp->rproc->state == RPROC_OFFLINE)
+		schedule_work(&adsp->boot_work);
+
+	return count;
+}
+
+static int adsp_sysfs_boot_init(struct qcom_adsp *adsp)
+{
+	const char *name;
+	int ret;
+
+	if (of_property_read_string(adsp->dev->of_node, "qcom,sysfs-boot-name",
+				    &name))
+		return 0;
+
+	adsp->rproc->auto_boot = false;
+	INIT_WORK(&adsp->boot_work, adsp_sysfs_boot_work);
+
+	adsp->boot_kobj = kobject_create_and_add(name, kernel_kobj);
+	if (!adsp->boot_kobj)
+		return -ENOMEM;
+
+	sysfs_attr_init(&adsp->boot_attr.attr);
+	adsp->boot_attr.attr.name = "boot";
+	adsp->boot_attr.attr.mode = 0220;
+	adsp->boot_attr.store = adsp_sysfs_boot_store;
+	ret = sysfs_create_file(adsp->boot_kobj, &adsp->boot_attr.attr);
+	if (ret) {
+		kobject_put(adsp->boot_kobj);
+		adsp->boot_kobj = NULL;
+	}
+
+	return ret;
+}
+
+static void adsp_sysfs_boot_remove(struct qcom_adsp *adsp)
+{
+	if (!adsp->boot_kobj)
+		return;
+
+	sysfs_remove_file(adsp->boot_kobj, &adsp->boot_attr.attr);
+	kobject_put(adsp->boot_kobj);
+	cancel_work_sync(&adsp->boot_work);
+}
+
 static int adsp_assign_memory_region(struct qcom_adsp *adsp)
 {
 	struct qcom_scm_vmperm perm[MAX_ASSIGN_COUNT];
@@ -788,9 +865,16 @@ static int adsp_probe(struct platform_device *pdev)
 	}
 
 	qcom_add_ssr_subdev(rproc, &adsp->ssr_subdev, desc->ssr_name);
-	ret = rproc_add(rproc);
+
+	ret = adsp_sysfs_boot_init(adsp);
 	if (ret)
 		goto remove_ssr_sysmon;
+
+	ret = rproc_add(rproc);
+	if (ret) {
+		adsp_sysfs_boot_remove(adsp);
+		goto remove_ssr_sysmon;
+	}
 
 	return 0;
 
@@ -816,6 +900,7 @@ static void adsp_remove(struct platform_device *pdev)
 {
 	struct qcom_adsp *adsp = platform_get_drvdata(pdev);
 
+	adsp_sysfs_boot_remove(adsp);
 	rproc_del(adsp->rproc);
 
 	qcom_q6v5_deinit(&adsp->q6v5);
