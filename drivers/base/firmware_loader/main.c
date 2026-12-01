@@ -485,7 +485,13 @@ static const char * const fw_path[] = {
 	"/lib/firmware/updates/" UTS_RELEASE,
 	"/lib/firmware/updates",
 	"/lib/firmware/" UTS_RELEASE,
-	"/lib/firmware"
+	"/lib/firmware",
+	/*
+	 * Qualcomm Android devices keep the DSP and GPU firmware on the modem
+	 * partition, mounted there: load it directly instead of through the
+	 * ueventd fallback.
+	 */
+	"/vendor/firmware_mnt/image"
 };
 
 static char strpath[PATH_SIZE * CUSTOM_FW_PATH_COUNT];
