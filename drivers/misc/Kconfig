@@ -655,4 +655,6 @@ source "drivers/misc/pvpanic/Kconfig"
 source "drivers/misc/mchp_pci1xxxx/Kconfig"
 source "drivers/misc/keba/Kconfig"
 source "drivers/misc/qseecom/Kconfig"
+source "drivers/misc/utag/Kconfig"
+
 endmenu
