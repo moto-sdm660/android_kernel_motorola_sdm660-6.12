@@ -9,12 +9,30 @@
 #ifndef __LEDS_H_INCLUDED
 #define __LEDS_H_INCLUDED
 
+#include <linux/rcupdate.h>
 #include <linux/rwsem.h>
 #include <linux/leds.h>
 
 static inline int led_get_brightness(struct led_classdev *led_cdev)
 {
 	return led_cdev->brightness;
+}
+
+/* msm-4.x: the LED a trigger was made for (its default trigger) */
+static inline struct led_classdev *trigger_to_lcdev(struct led_trigger *trig)
+{
+	struct led_classdev *led_cdev, *found = NULL;
+
+	rcu_read_lock();
+	list_for_each_entry_rcu(led_cdev, &trig->led_cdevs, trig_list) {
+		if (led_cdev->default_trigger &&
+		    !strcmp(led_cdev->default_trigger, trig->name)) {
+			found = led_cdev;
+			break;
+		}
+	}
+	rcu_read_unlock();
+	return found;
 }
 
 void led_init_core(struct led_classdev *led_cdev);

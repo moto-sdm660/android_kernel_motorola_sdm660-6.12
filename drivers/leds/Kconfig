@@ -961,6 +961,15 @@ config LEDS_ACER_A500
 
 source "drivers/leds/blink/Kconfig"
 
+config LEDS_QPNP_FLASH_V2
+	tristate "Support for QPNP V2 Flash LEDs (msm-4.19)"
+	depends on LEDS_CLASS && MFD_SPMI_PMIC
+	select LEDS_TRIGGERS
+	select QPNP_REVID
+	help
+	  The msm-4.19 driver for the flash/torch LEDs of PM660L, used by
+	  the camera HAL and the torch.
+
 comment "Flash and Torch LED drivers"
 source "drivers/leds/flash/Kconfig"
 
