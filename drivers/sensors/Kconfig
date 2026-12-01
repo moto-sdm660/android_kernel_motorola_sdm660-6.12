@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SENSORS
+	bool "Sensors Class Support (Motorola)"
+	help
+	  The /sys/class/sensors class Motorola's SAR driver registers with.

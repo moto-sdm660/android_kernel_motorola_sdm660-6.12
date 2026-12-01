@@ -196,3 +196,4 @@ obj-$(CONFIG_DPLL)		+= dpll/
 
 obj-$(CONFIG_S390)		+= s390/
 obj-$(CONFIG_MMI_INFO)		+= mmi_info/
+obj-$(CONFIG_SENSORS)		+= sensors/

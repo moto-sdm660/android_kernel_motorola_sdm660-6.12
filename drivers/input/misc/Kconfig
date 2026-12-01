@@ -956,4 +956,12 @@ config INPUT_STPMIC1_ONKEY
 	  To compile this driver as a module, choose M here: the
 	  module will be called stpmic1_onkey.
 
+config INPUT_SX9310
+	tristate "Semtech SX9310 SAR sensor (Motorola)"
+	depends on I2C
+	select SENSORS
+	help
+	  The Motorola driver for the Semtech SX9310 capacitive SAR proximity
+	  sensor used on payton.
+
 endif
