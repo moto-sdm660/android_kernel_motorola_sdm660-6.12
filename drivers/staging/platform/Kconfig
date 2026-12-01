@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Qualcomm WLAN platform drivers (from the 5.15 wlan techpack), in-tree
+menu "Qualcomm WLAN platform drivers"
+source "drivers/staging/platform/icnss2/Kconfig"
+source "drivers/staging/platform/cnss_genl/Kconfig"
+source "drivers/staging/platform/cnss_utils/Kconfig"
+source "drivers/staging/platform/cnss_prealloc/Kconfig"
+endmenu
