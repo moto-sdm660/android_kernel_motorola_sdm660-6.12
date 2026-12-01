@@ -965,6 +965,14 @@ config SENSORS_FPC_1020
 	  Motorola fingerprint HAL. If unsure, say N.
 
 
+config INPUT_QTI_HAPTICS
+	tristate "Haptics support for QTI PMIC (msm-4.19)"
+	depends on MFD_SPMI_PMIC
+	help
+	  The msm-4.19 driver for the haptics peripheral of Qualcomm PMICs
+	  (LRA/ERM vibrators), as an input force-feedback device for the
+	  vibrator HAL.
+
 config INPUT_SX9310
 	tristate "Semtech SX9310 SAR sensor (Motorola)"
 	depends on I2C
