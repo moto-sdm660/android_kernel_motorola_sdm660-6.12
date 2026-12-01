@@ -10,6 +10,7 @@
 #include <linux/clk.h>
 #include <linux/completion.h>
 #include <linux/cpumask.h>
+#include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/err.h>
 #include <linux/export.h>
@@ -370,6 +371,65 @@ static bool __qcom_scm_is_call_available(struct device *dev, u32 svc_id,
 
 	return ret ? false : !!res.result[0];
 }
+
+#if IS_ENABLED(CONFIG_QCOM_SCM_DOWNSTREAM_API)
+#include <soc/qcom/scm.h>
+
+/*
+ * msm-4.x style scm_call2(): fn_id is an SMC function id, owner in bits
+ * 29:24, service in 15:8 and command in 7:0; arguments and return values
+ * travel in a struct scm_desc.
+ */
+static int __scm_call2(u32 fn_id, struct scm_desc *desc, bool atomic)
+{
+	struct qcom_scm_desc d = {
+		.svc = (fn_id >> 8) & 0xff,
+		.cmd = fn_id & 0xff,
+		.owner = (fn_id >> 24) & 0x3f,
+		.arginfo = desc->arginfo,
+	};
+	struct qcom_scm_res res = {};
+	int ret;
+
+	if (!__scm)
+		return -EPROBE_DEFER;
+
+	memcpy(d.args, desc->args, sizeof(d.args));
+	ret = atomic ? qcom_scm_call_atomic(__scm->dev, &d, &res) :
+		       qcom_scm_call(__scm->dev, &d, &res);
+	desc->ret[0] = res.result[0];
+	desc->ret[1] = res.result[1];
+	desc->ret[2] = res.result[2];
+	return ret;
+}
+
+int scm_call2(u32 fn_id, struct scm_desc *desc)
+{
+	return __scm_call2(fn_id, desc, false);
+}
+EXPORT_SYMBOL_GPL(scm_call2);
+
+/* qcom_scm_call() already retries on busy; nothing different to do */
+int scm_call2_noretry(u32 fn_id, struct scm_desc *desc)
+{
+	return __scm_call2(fn_id, desc, false);
+}
+EXPORT_SYMBOL_GPL(scm_call2_noretry);
+
+int scm_call2_atomic(u32 fn_id, struct scm_desc *desc)
+{
+	return __scm_call2(fn_id, desc, true);
+}
+EXPORT_SYMBOL_GPL(scm_call2_atomic);
+
+int scm_is_call_available(u32 svc_id, u32 cmd_id)
+{
+	if (!__scm)
+		return -EPROBE_DEFER;
+	return __qcom_scm_is_call_available(__scm->dev, svc_id, cmd_id);
+}
+EXPORT_SYMBOL_GPL(scm_is_call_available);
+#endif
 
 static int qcom_scm_set_boot_addr(void *entry, const u8 *cpu_bits)
 {
@@ -1952,6 +2012,324 @@ static const struct kernel_param_ops download_mode_param_ops = {
 
 module_param_cb(download_mode, &download_mode_param_ops, NULL, 0644);
 MODULE_PARM_DESC(download_mode, "download mode: off/0/N for no dump mode, full/on/1/Y for full dump mode, mini for minidump mode and full,mini for both full and minidump mode together are acceptable values");
+
+
+#if IS_ENABLED(CONFIG_QCOM_SCM_DOWNSTREAM_API)
+/* msm-6.1 SCM calls used by KGSL (the downstream Adreno driver) */
+#ifndef QCOM_SCM_SVC_DCVS
+#define QCOM_SCM_SVC_DCVS 0x0D
+#endif
+#ifndef QCOM_SCM_DCVS_RESET
+#define QCOM_SCM_DCVS_RESET 0x07
+#endif
+#ifndef QCOM_SCM_DCVS_UPDATE
+#define QCOM_SCM_DCVS_UPDATE 0x08
+#endif
+#ifndef QCOM_SCM_DCVS_INIT
+#define QCOM_SCM_DCVS_INIT 0x09
+#endif
+#ifndef QCOM_SCM_DCVS_UPDATE_V2
+#define QCOM_SCM_DCVS_UPDATE_V2 0x0a
+#endif
+#ifndef QCOM_SCM_DCVS_INIT_V2
+#define QCOM_SCM_DCVS_INIT_V2 0x0b
+#endif
+#ifndef QCOM_SCM_DCVS_INIT_CA_V2
+#define QCOM_SCM_DCVS_INIT_CA_V2 0x0c
+#endif
+#ifndef QCOM_SCM_DCVS_UPDATE_CA_V2
+#define QCOM_SCM_DCVS_UPDATE_CA_V2 0x0d
+#endif
+#ifndef QCOM_SCM_CP_APERTURE_REG
+#define QCOM_SCM_CP_APERTURE_REG 0x0
+#endif
+#ifndef QCOM_SCM_CP_LPAC_APERTURE_REG
+#define QCOM_SCM_CP_LPAC_APERTURE_REG 0x1
+#endif
+#ifndef QCOM_SCM_SVC_GPU
+#define QCOM_SCM_SVC_GPU 0x28
+#endif
+#ifndef QCOM_SCM_SVC_GPU_INIT_REGS
+#define QCOM_SCM_SVC_GPU_INIT_REGS 0x1
+#endif
+#ifndef QCOM_SCM_MP_CP_SMMU_APERTURE_ID
+#define QCOM_SCM_MP_CP_SMMU_APERTURE_ID 0x1b
+#endif
+#ifndef QCOM_SCM_IO_RESET
+#define QCOM_SCM_IO_RESET 0x03
+#endif
+#ifndef QCOM_SCM_SVC_IO
+#define QCOM_SCM_SVC_IO 0x05
+#endif
+
+static int pas_shutdown_retry_max = 5;
+static int pas_shutdown_retry_interval = 100;
+
+int qcom_scm_pas_shutdown_retry(u32 peripheral)
+{
+	int ret;
+	int retry_num = 0;
+
+	ret = qcom_scm_pas_shutdown(peripheral);
+	if (!ret)
+		return ret;
+
+	pr_err("PAS Shutdown: First call to shutdown failed with error: %d\n", ret);
+
+	while (retry_num < pas_shutdown_retry_max && ret) {
+		retry_num++;
+		msleep(pas_shutdown_retry_interval);
+		ret = qcom_scm_pas_shutdown(peripheral);
+	}
+	pr_err("PAS Shutdown: Attempting to shutdown peripheral %d time(s)\n", retry_num);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_pas_shutdown_retry);
+
+int qcom_scm_io_reset(void)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_IO,
+		.cmd = QCOM_SCM_IO_RESET,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.arginfo = QCOM_SCM_ARGS(2),
+	};
+
+	if (!__scm)
+		return -ENODEV;
+
+	return qcom_scm_call_atomic(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_io_reset);
+
+int qcom_scm_kgsl_set_smmu_aperture(unsigned int num_context_bank)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP,
+		.cmd = QCOM_SCM_MP_CP_SMMU_APERTURE_ID,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = 0xffff0000
+			   | ((QCOM_SCM_CP_APERTURE_REG & 0xff) << 8)
+			   | (num_context_bank & 0xff),
+		.args[1] = 0xffffffff,
+		.args[2] = 0xffffffff,
+		.args[3] = 0xffffffff,
+		.arginfo = QCOM_SCM_ARGS(4),
+	};
+
+	if (!__scm)
+		return -ENODEV;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_kgsl_set_smmu_aperture);
+
+int qcom_scm_kgsl_set_smmu_lpac_aperture(unsigned int num_context_bank)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_MP,
+		.cmd = QCOM_SCM_MP_CP_SMMU_APERTURE_ID,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = 0xffff0000
+			   | ((QCOM_SCM_CP_LPAC_APERTURE_REG & 0xff) << 8)
+			   | (num_context_bank & 0xff),
+		.args[1] = 0xffffffff,
+		.args[2] = 0xffffffff,
+		.args[3] = 0xffffffff,
+		.arginfo = QCOM_SCM_ARGS(4),
+	};
+
+	if (!__scm)
+		return -ENODEV;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_kgsl_set_smmu_lpac_aperture);
+
+int qcom_scm_kgsl_init_regs(u32 gpu_req)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_GPU,
+		.cmd = QCOM_SCM_SVC_GPU_INIT_REGS,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = gpu_req,
+		.arginfo = QCOM_SCM_ARGS(1),
+	};
+
+	if (!__scm)
+		return -ENODEV;
+
+	if (!__qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_GPU,
+					  QCOM_SCM_SVC_GPU_INIT_REGS))
+		return -EOPNOTSUPP;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_kgsl_init_regs);
+
+bool qcom_scm_dcvs_core_available(void)
+{
+	struct device *dev = NULL;
+
+	if (!__scm)
+		return false;
+
+	dev = __scm->dev;
+
+	return __qcom_scm_is_call_available(dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_INIT) &&
+	       __qcom_scm_is_call_available(dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_UPDATE) &&
+	       __qcom_scm_is_call_available(dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_RESET);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_core_available);
+
+bool qcom_scm_dcvs_ca_available(void)
+{
+	struct device *dev = NULL;
+
+	if (!__scm)
+		return false;
+
+	dev = __scm->dev;
+
+	return __qcom_scm_is_call_available(dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_INIT_CA_V2) &&
+	       __qcom_scm_is_call_available(dev, QCOM_SCM_SVC_DCVS,
+					    QCOM_SCM_DCVS_UPDATE_CA_V2);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_ca_available);
+
+int qcom_scm_dcvs_reset(void)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_RESET,
+		.owner = ARM_SMCCC_OWNER_SIP
+	};
+
+	if (!__scm)
+		return -ENODEV;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_reset);
+
+int qcom_scm_dcvs_init_v2(phys_addr_t addr, size_t size, int *version)
+{
+	int ret;
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_INIT_V2,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = addr,
+		.args[1] = size,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL),
+	};
+	struct qcom_scm_res res;
+
+	if (!__scm)
+		return -ENODEV;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	if (ret >= 0)
+		*version = res.result[0];
+	return ret;
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_init_v2);
+
+int qcom_scm_dcvs_init_ca_v2(phys_addr_t addr, size_t size)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_INIT_CA_V2,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = addr,
+		.args[1] = size,
+		.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL),
+	};
+
+	if (!__scm)
+		return -ENODEV;
+
+	return qcom_scm_call(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_init_ca_v2);
+
+int qcom_scm_dcvs_update(int level, s64 total_time, s64 busy_time)
+{
+	int ret;
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_UPDATE,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = level,
+		.args[1] = total_time,
+		.args[2] = busy_time,
+		.arginfo = QCOM_SCM_ARGS(3),
+	};
+	struct qcom_scm_res res;
+
+	if (!__scm)
+		return -ENODEV;
+
+	ret = qcom_scm_call_atomic(__scm->dev, &desc, &res);
+
+	return ret ? : res.result[0];
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_update);
+
+int qcom_scm_dcvs_update_v2(int level, s64 total_time, s64 busy_time)
+{
+	int ret;
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_UPDATE_V2,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = level,
+		.args[1] = total_time,
+		.args[2] = busy_time,
+		.arginfo = QCOM_SCM_ARGS(3),
+	};
+	struct qcom_scm_res res;
+
+	if (!__scm)
+		return -ENODEV;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	return ret ? : res.result[0];
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_update_v2);
+
+int qcom_scm_dcvs_update_ca_v2(int level, s64 total_time, s64 busy_time,
+			       int context_count)
+{
+	int ret;
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_DCVS,
+		.cmd = QCOM_SCM_DCVS_UPDATE_CA_V2,
+		.owner = ARM_SMCCC_OWNER_SIP,
+		.args[0] = level,
+		.args[1] = total_time,
+		.args[2] = busy_time,
+		.args[3] = context_count,
+		.arginfo = QCOM_SCM_ARGS(4),
+	};
+	struct qcom_scm_res res;
+
+	if (!__scm)
+		return -ENODEV;
+
+	ret = qcom_scm_call(__scm->dev, &desc, &res);
+
+	return ret ? : res.result[0];
+}
+EXPORT_SYMBOL_GPL(qcom_scm_dcvs_update_ca_v2);
+#endif
 
 static int qcom_scm_probe(struct platform_device *pdev)
 {

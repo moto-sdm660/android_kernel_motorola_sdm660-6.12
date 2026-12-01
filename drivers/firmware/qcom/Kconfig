@@ -14,6 +14,13 @@ config QCOM_TZMEM
 	tristate
 	select GENERIC_ALLOCATOR
 
+config QCOM_SCM_DOWNSTREAM_API
+	bool "msm-4.x scm_call2() interface"
+	depends on QCOM_SCM
+	help
+	  Provide the downstream scm_call2() family on top of qcom_scm, for
+	  drivers forward-ported from the msm kernels, such as qseecom and KGSL.
+
 choice
 	prompt "TrustZone interface memory allocator mode"
 	depends on QCOM_TZMEM
