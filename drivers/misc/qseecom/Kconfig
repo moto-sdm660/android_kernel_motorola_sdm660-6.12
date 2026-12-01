@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config QSEECOM
+	tristate "QSEECOM driver (msm-4.19 forward port)"
+	depends on QCOM_SCM_DOWNSTREAM_API && DMABUF_HEAPS
+	help
+	  /dev/qseecom, through which the Qualcomm vendor blobs (keymaster,
+	  gatekeeper, fingerprint, DRM...) talk to the QSEE trusted apps.
+	  Forward-ported from msm-4.19 for devices running older vendor
+	  blobs on a newer kernel.
