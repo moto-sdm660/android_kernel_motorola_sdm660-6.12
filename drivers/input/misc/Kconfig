@@ -956,6 +956,15 @@ config INPUT_STPMIC1_ONKEY
 	  To compile this driver as a module, choose M here: the
 	  module will be called stpmic1_onkey.
 
+config SENSORS_FPC_1020
+	tristate "FPC1020 fingerprint sensor (Motorola TEE variant)"
+	depends on OF_GPIO
+	help
+	  Say Y here to include the Motorola variant of the FPC1020 fingerprint
+	  sensor driver, which exposes irq/dev_enable sysfs nodes used by the
+	  Motorola fingerprint HAL. If unsure, say N.
+
+
 config INPUT_SX9310
 	tristate "Semtech SX9310 SAR sensor (Motorola)"
 	depends on I2C
