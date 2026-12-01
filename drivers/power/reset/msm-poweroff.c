@@ -23,12 +23,27 @@ static int do_msm_poweroff(struct sys_off_data *data)
 	return NOTIFY_DONE;
 }
 
+/*
+ * PSCI SYSTEM_RESET (priority 129) is always a cold reset on these
+ * firmwares. For reboot=warm, drop PS_HOLD ourselves first: the PMIC then
+ * does the warm reset pm8941-pwrkey configured, and DDR keeps pstore.
+ */
+static int do_msm_warm_restart(struct sys_off_data *data)
+{
+	if (reboot_mode != REBOOT_WARM)
+		return NOTIFY_DONE;
+
+	return do_msm_poweroff(data);
+}
+
 static int msm_restart_probe(struct platform_device *pdev)
 {
 	msm_ps_hold = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(msm_ps_hold))
 		return PTR_ERR(msm_ps_hold);
 
+	devm_register_sys_off_handler(&pdev->dev, SYS_OFF_MODE_RESTART,
+				      130, do_msm_warm_restart, NULL);
 	devm_register_sys_off_handler(&pdev->dev, SYS_OFF_MODE_RESTART,
 				      128, do_msm_poweroff, NULL);
 
