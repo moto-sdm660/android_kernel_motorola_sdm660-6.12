@@ -3,6 +3,7 @@
  * Copyright (c) 2015-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <ipc/apr_tal.h>
 #include <linux/input.h>
 #include <linux/of_gpio.h>
 #include <linux/module.h>
@@ -5384,6 +5385,14 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	int ret = -EINVAL, id;
 	const struct of_device_id *match;
 	const char *usb_c_dt = "qcom,msm-mbhc-usbc-audio-supported";
+
+	/*
+	 * The ADSP (and the LPASS bus the SLIMbus and the DSP DAIs sit on) is
+	 * booted from userspace, long after this probe first runs: wait for
+	 * its APR channel, whose probe retries this one.
+	 */
+	if (!apr_tal_audio_channel_up())
+		return -EPROBE_DEFER;
 
 	pdata = devm_kzalloc(&pdev->dev,
 			     sizeof(struct msm_asoc_mach_data),

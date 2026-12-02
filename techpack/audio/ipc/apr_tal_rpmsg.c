@@ -281,6 +281,16 @@ static struct rpmsg_driver apr_tal_rpmsg_driver = {
 };
 
 /**
+ * apr_tal_audio_channel_up() - Whether the ADSP's audio channel is connected.
+ */
+bool apr_tal_audio_channel_up(void)
+{
+	return apr_svc_ch[APR_DL_SMD][APR_DEST_QDSP6][APR_CLIENT_AUDIO].channel_state ==
+		APR_CH_CONNECTED;
+}
+EXPORT_SYMBOL(apr_tal_audio_channel_up);
+
+/**
  * apr_tal_int() - Registers rpmsg driver with rpmsg framework.
  *
  * Returns 0 on success and an appropriate error value on failure.
