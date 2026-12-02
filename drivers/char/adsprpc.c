@@ -3681,6 +3681,22 @@ static inline int get_cid_from_rpdev(struct rpmsg_device *rpdev)
 	if (err)
 		return -EINVAL;
 
+	/*
+	 * Mainline names the glink node "glink-edge", not after the remote
+	 * processor: identify the domain by the remoteproc it hangs from.
+	 */
+	{
+		struct device_node *rp = of_get_parent(rpdev->dev.parent->of_node);
+
+		if (rp) {
+			if (of_device_is_compatible(rp, "qcom,sdm660-adsp-pas"))
+				cid = ADSP_DOMAIN_ID;
+			of_node_put(rp);
+		}
+	}
+	if (cid >= 0)
+		return cid;
+
 	if (!strcmp(rpdev->dev.parent->of_node->name, "cdsp"))
 		cid = CDSP_DOMAIN_ID;
 	else if (!strcmp(rpdev->dev.parent->of_node->name, "adsp"))
