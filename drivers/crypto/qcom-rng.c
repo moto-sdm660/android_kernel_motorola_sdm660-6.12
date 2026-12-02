@@ -238,7 +238,12 @@ static struct qcom_rng_match_data qcom_prng_match_data = {
 
 static struct qcom_rng_match_data qcom_prng_ee_match_data = {
 	.skip_init = true,
-	.hwrng_support = false,
+	/*
+	 * msm-4.19's msm_rng registers this same block (0x793000) as a hwrng of
+	 * quality 1024: without it there is no /dev/hw_random (Android's
+	 * prng_seeder times out) and the CRNG only gets ready after ~23 s.
+	 */
+	.hwrng_support = true,
 };
 
 static struct qcom_rng_match_data qcom_trng_match_data = {
