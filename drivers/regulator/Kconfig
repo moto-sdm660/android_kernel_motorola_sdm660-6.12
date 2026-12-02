@@ -1726,3 +1726,13 @@ config REGULATOR_GENPD
 	tristate "Regulator on top of a power domain (GDSC)"
 	depends on PM && OF
 
+config REGULATOR_MEM_ACC
+	tristate "QTI Memory accelerator regulator driver"
+
+config REGULATOR_CPR3
+	bool "CPR3 regulator core support"
+
+config REGULATOR_CPRH_KBSS
+	bool "CPRH regulator for KBSS"
+	depends on OF
+	select REGULATOR_CPR3
