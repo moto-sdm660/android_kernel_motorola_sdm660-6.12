@@ -2102,7 +2102,7 @@ static struct snd_soc_dai_link msm_ext_madera_be_dai[] = {
 		.stream_name = "MADERA-AMP Playback",
 		.cpu_name = "cs47l35-codec",
 		.cpu_dai_name = "cs47l35-aif1",
-		.codec_name = "cs35l35.2-0040",
+		.codec_name = "cs35l35.0-0040",
 		.codec_dai_name = "cs35l35-pcm",
 		.init = cirrus_amp_dai_init,
 		.dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
@@ -2117,7 +2117,7 @@ static struct snd_soc_dai_link msm_ext_madera_be_dai[] = {
 		.stream_name = "MADERA-PDM Playback",
 		.cpu_name = "cs47l35-codec",
 		.cpu_dai_name = "cs47l35-pdm",
-		.codec_name = "cs35l35.2-0040",
+		.codec_name = "cs35l35.0-0040",
 		.codec_dai_name = "cs35l35-pdm",
 		.dai_fmt = SND_SOC_DAIFMT_PDM | SND_SOC_DAIFMT_NB_NF |
 			SND_SOC_DAIFMT_CBS_CFS,

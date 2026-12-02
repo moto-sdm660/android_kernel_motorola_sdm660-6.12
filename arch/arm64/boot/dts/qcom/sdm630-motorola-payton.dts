@@ -48,6 +48,8 @@
 		mmc1 = &sdhc_2;
 		/* Bluetooth UART: ttyMSM1, linked to the ttyHS0 the BT HAL opens */
 		serial1 = &blsp2_uart1;
+		/* The CS35L35 is looked up by the name of its bus, cs35l35.0-0040 */
+		i2c0 = &blsp_i2c2;
 	};
 
 	qcom,ion {
