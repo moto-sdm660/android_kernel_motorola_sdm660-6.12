@@ -628,6 +628,25 @@ static void smb_status_change_work(struct work_struct *work)
 		break;
 	}
 
+	/*
+	 * A Type-C source also advertises its current on the CC pin (Rd 1.5 A or
+	 * 3 A): the Motorola TurboPower and USB-PD chargers are 3 A at 5 V and
+	 * may not short D+/D- like a DCP, so APSD alone would leave them at
+	 * 500 mA. Honour the advertisement up to the battery's charge current.
+	 */
+	if (charger_type != POWER_SUPPLY_USB_TYPE_DCP) {
+		unsigned int tc;
+
+		if (!regmap_read(chip->regmap, chip->base + TYPE_C_STATUS_1, &tc)) {
+			if (tc & UFP_TYPEC_RD3P0_BIT)
+				current_ua = max(current_ua,
+					 min_t(unsigned int, 3000000,
+					       chip->batt_info->constant_charge_current_max_ua));
+			else if (tc & UFP_TYPEC_RD1P5_BIT)
+				current_ua = max(current_ua, CDP_CURRENT_UA);
+		}
+	}
+
 	smb_set_current_limit(chip, current_ua);
 	power_supply_changed(chip->chg_psy);
 }
