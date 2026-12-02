@@ -1288,3 +1288,10 @@ config SM_VIDEOCC_8450
 	  Say Y if you want to support video devices and functionality such as
 	  video encode/decode.
 endif
+
+config CLOCK_CPU_OSM_660
+	tristate "OSM CPU clock driver for SDM660/SDM630"
+	depends on COMMON_CLK_QCOM && REGULATOR_CPRH_KBSS
+	help
+	  Support for the Operating State Manager (OSM) CPU clocks of the
+	  SDM660/SDM630 Kryo clusters (msm-4.19 driver).
