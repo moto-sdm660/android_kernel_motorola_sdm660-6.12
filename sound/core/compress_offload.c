@@ -1112,6 +1112,11 @@ static inline void snd_compress_set_id(struct snd_compr *compr, const char *id)
 }
 #endif
 
+/* The compress device is embedded in the rtd of the ASoC core, which frees it */
+static void snd_compress_dev_release(struct device *dev)
+{
+}
+
 static int snd_compress_dev_free(struct snd_device *device)
 {
 	struct snd_compr *compr;
@@ -1146,6 +1151,7 @@ int snd_compress_new(struct snd_card *card, int device,
 	snd_compress_set_id(compr, id);
 
 	snd_device_initialize(&compr->dev, card);
+	compr->dev.release = snd_compress_dev_release;
 	dev_set_name(&compr->dev, "comprC%iD%i", card->number, device);
 
 	ret = snd_device_new(card, SNDRV_DEV_COMPRESS, compr, &ops);
