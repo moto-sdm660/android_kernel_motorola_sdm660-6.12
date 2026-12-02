@@ -347,6 +347,8 @@ enum media_entity_type {
  *    reference count bugs that would make it negative.
  */
 struct media_entity {
+	u32 revision;		/* msm-4.19: device node number reported to userspace */
+	u32 group_id;		/* msm-4.19: subdev group reported to the msm camera userspace */
 	struct media_gobj graph_obj;	/* must be first field in struct */
 	const char *name;
 	enum media_entity_type obj_type;
