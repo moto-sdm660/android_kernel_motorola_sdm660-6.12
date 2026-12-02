@@ -1207,7 +1207,13 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 		goto done;
 	}
 
-	nci_reset_rsp = kzalloc(NCI_RESET_RSP_LEN + 1,  GFP_DMA | GFP_KERNEL);
+	/*
+	 * The payload length is the third byte of the response, set by the
+	 * chip (255 at most): NCI_RESET_RSP_LEN + 1 overflowed the heap when
+	 * the chip answered something unexpected.
+	 */
+	nci_reset_rsp = kzalloc(NCI_HEADER_LEN + U8_MAX + 1,
+				GFP_DMA | GFP_KERNEL);
 	if (!nci_reset_rsp) {
 		ret = -ENOMEM;
 		goto done;
