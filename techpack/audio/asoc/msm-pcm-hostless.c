@@ -6,6 +6,7 @@
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>
+#include <linux/pm_qos.h>
 #include <sound/core.h>
 #include <sound/soc.h>
 #include <sound/pcm.h>
@@ -18,7 +19,15 @@ static int msm_pcm_hostless_prepare(struct snd_pcm_substream *substream)
 		pr_err("%s: invalid params\n", __func__);
 		return -EINVAL;
 	}
-	pm_qos_remove_request(&substream->latency_pm_qos_req);
+	/*
+	 * A hostless stream moves no data through the CPU, so relax the CPU
+	 * latency request snd_pcm_hw_params() made for it. Removing it, as
+	 * msm-4.19 did, makes the unconditional removal in snd_pcm_hw_free()
+	 * (and any second prepare) act on an inactive request and warn.
+	 */
+	if (cpu_latency_qos_request_active(&substream->latency_pm_qos_req))
+		cpu_latency_qos_update_request(&substream->latency_pm_qos_req,
+					       PM_QOS_DEFAULT_VALUE);
 	return 0;
 }
 
