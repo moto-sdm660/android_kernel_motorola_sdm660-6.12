@@ -7,6 +7,7 @@
  */
 
 #include <linux/types.h>	/* u32 */
+#include <linux/numa.h>
 #include <linux/kernel.h>	/* pr_info() */
 #include <linux/io.h>		/* ioremap() */
 #include <linux/mutex.h>	/* mutex */
@@ -22,7 +23,7 @@ static void *iomem_virt;
 static u32 iomem_size;
 static u32 iomem_offset;
 static struct gen_pool *pool;
-static u32 nid = 0xaa;
+static int nid = NUMA_NO_NODE;
 
 /* Debug */
 static u32 total_alloc;
