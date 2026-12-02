@@ -89,12 +89,6 @@ EXPORT_SYMBOL(snd_mixer_oss_notify_callback);
 #endif
 
 #ifdef CONFIG_SND_PROC_FS
-static void snd_card_id_read(struct snd_info_entry *entry,
-			     struct snd_info_buffer *buffer)
-{
-	snd_iprintf(buffer, "%s\n", ((struct snd_card *)entry->private_data)->id);
-}
-
 static ssize_t snd_card_state_read(struct snd_info_entry *entry,
 			       void *file_private_data, struct file *file,
 			       char __user *buf, size_t count, loff_t pos)
@@ -127,22 +121,13 @@ static struct snd_info_entry_ops snd_card_state_proc_ops = {
 
 static int init_info_for_card(struct snd_card *card)
 {
-	struct snd_info_entry *entry, *entry_state;
+	struct snd_info_entry *entry_state;
 
-	entry = snd_info_create_card_entry(card, "id", card->proc_root);
-	if (!entry) {
-		dev_dbg(card->dev, "unable to create card entry\n");
-		return -ENOMEM;
-	}
-	entry->private_data = card;
-	entry->c.text.read = snd_card_id_read;
-	card->proc_id = entry;
-
+	/* "id" is created by snd_info_card_create() */
 	entry_state = snd_info_create_card_entry(card, "state",
 						 card->proc_root);
 	if (!entry_state) {
 		dev_dbg(card->dev, "unable to create card entry state\n");
-		card->proc_id = NULL;
 		return -ENOMEM;
 	}
 	entry_state->private_data = card;
