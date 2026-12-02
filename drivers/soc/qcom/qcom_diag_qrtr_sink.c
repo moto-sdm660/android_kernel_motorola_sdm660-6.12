@@ -74,12 +74,14 @@ static void diag_sink_drain(struct work_struct *work)
 static void diag_sink_data_ready(struct sock *sk)
 {
 	struct diag_sink *sink;
+	unsigned long flags;
 
-	read_lock_bh(&sk->sk_callback_lock);
+	/* Called from the glink interrupt */
+	read_lock_irqsave(&sk->sk_callback_lock, flags);
 	sink = sk->sk_user_data;
 	if (sink)
 		queue_work(diag_sink_wq, &sink->work);
-	read_unlock_bh(&sk->sk_callback_lock);
+	read_unlock_irqrestore(&sk->sk_callback_lock, flags);
 }
 
 static int diag_sink_open(struct diag_sink *sink)
@@ -108,11 +110,11 @@ static int diag_sink_open(struct diag_sink *sink)
 		goto release;
 
 	INIT_WORK(&sink->work, diag_sink_drain);
-	write_lock_bh(&sink->sock->sk->sk_callback_lock);
+	write_lock_irq(&sink->sock->sk->sk_callback_lock);
 	sink->sock->sk->sk_user_data = sink;
 	sink->sock->sk->sk_data_ready = diag_sink_data_ready;
 	sink->sock->sk->sk_error_report = diag_sink_data_ready;
-	write_unlock_bh(&sink->sock->sk->sk_callback_lock);
+	write_unlock_irq(&sink->sock->sk->sk_callback_lock);
 
 	/* Announce the server to the name service, as diagfwd_socket did */
 	pkt.cmd = cpu_to_le32(QRTR_TYPE_NEW_SERVER);
