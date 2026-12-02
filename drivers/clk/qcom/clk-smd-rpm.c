@@ -4,6 +4,7 @@
  * Copyright (c) 2014, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/clk.h>
 #include <linux/clk-provider.h>
 #include <linux/err.h>
 #include <linux/export.h>
@@ -1314,6 +1315,21 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		ret = devm_clk_hw_register(&pdev->dev, &rpm_smd_clks[i]->hw);
 		if (ret)
 			goto err;
+	}
+
+	if (desc == &rpm_clk_sdm660) {
+		/*
+		 * mmssnoc_axi is the bus the display scans out of: the
+		 * bootloader's splash keeps being read through it. The msm-4.19
+		 * camera blocks vote it off when they power down, and with no
+		 * other user (DRM owns the display on 4.19 only) the SoC hangs.
+		 * Keep one reference for good.
+		 */
+		struct clk *axi = devm_clk_hw_get_clk(&pdev->dev,
+				&clk_smd_rpm_mmssnoc_axi_rpm_clk.hw, NULL);
+
+		if (!IS_ERR(axi))
+			clk_prepare_enable(axi);
 	}
 
 	ret = devm_of_clk_add_hw_provider(&pdev->dev, qcom_smdrpm_clk_hw_get,
