@@ -1721,3 +1721,8 @@ config REGULATOR_QCOM_LABIBB
 	  for LCD display panel.
 
 endif
+
+config REGULATOR_GENPD
+	tristate "Regulator on top of a power domain (GDSC)"
+	depends on PM && OF
+
