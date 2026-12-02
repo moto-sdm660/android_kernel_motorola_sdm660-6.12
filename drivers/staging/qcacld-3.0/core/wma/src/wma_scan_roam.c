@@ -25,6 +25,7 @@
 
 /* Header files */
 
+#include <linux/module.h>
 #include "wma.h"
 #include "wma_api.h"
 #include "cds_api.h"
@@ -151,6 +152,16 @@ static void wma_update_ch_list_11be_params(struct ch_params *ch)
  *
  * Return: QDF status
  */
+/*
+ * The WCN3990 firmware never tunes the radio while actively scanning 5 GHz
+ * channels (the same finding as the ath10k passive-scan-5ghz feature bit in
+ * sdm660-mainline): list every 5 GHz channel as passive. Applies the next
+ * time the channel list is sent to the firmware (wlan restart).
+ */
+static bool force_passive_5ghz = true;
+module_param(force_passive_5ghz, bool, 0644);
+MODULE_PARM_DESC(force_passive_5ghz, "Mark every 5 GHz channel passive in the firmware channel list");
+
 QDF_STATUS wma_update_channel_list(WMA_HANDLE handle,
 				   tSirUpdateChanList *chan_list)
 {
@@ -187,6 +198,10 @@ QDF_STATUS wma_update_channel_list(WMA_HANDLE handle,
 			chan_p->is_chan_passive = 1;
 			chan_p->dfs_set = 1;
 		}
+
+		if (force_passive_5ghz &&
+		    chan_p->mhz >= 5000 && chan_p->mhz < 5950)
+			chan_p->is_chan_passive = 1;
 
 		if (chan_list->chanParam[i].nan_disabled)
 			chan_p->nan_disabled = 1;
