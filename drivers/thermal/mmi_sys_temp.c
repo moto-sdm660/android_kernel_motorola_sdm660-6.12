@@ -39,7 +39,7 @@ struct mmi_sys_temp_sensor {
 struct mmi_sys_temp_dev {
 	struct platform_device *pdev;
 	int num_sensors;
-	struct mmi_sys_temp_sensor sensor[0];
+	struct mmi_sys_temp_sensor sensor[] __counted_by(num_sensors);
 };
 
 static struct mmi_sys_temp_dev *sys_temp_dev;
@@ -169,9 +169,8 @@ static int mmi_sys_temp_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	sys_temp_dev = devm_kzalloc(&pdev->dev, sizeof(struct mmi_sys_temp_dev)
-				    + (num_sensors *
-				       sizeof(struct mmi_sys_temp_sensor)),
+	sys_temp_dev = devm_kzalloc(&pdev->dev,
+				    struct_size(sys_temp_dev, sensor, num_sensors),
 				    GFP_KERNEL);
 	if (!sys_temp_dev) {
 		dev_err(&pdev->dev,
