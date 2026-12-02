@@ -1366,3 +1366,5 @@ soc {
 };
 
 #include "sdm630-payton-audio.dtsi"
+
+#include "sdm630-payton-camera.dtsi"
