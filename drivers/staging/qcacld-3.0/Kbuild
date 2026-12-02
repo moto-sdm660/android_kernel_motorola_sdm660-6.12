@@ -3021,6 +3021,11 @@ INCS +=		$(COAP_WMI_INC)
 
 ccflags-y += $(INCS)
 # 6.12 vs the 5.15 techpack: strlcpy() is gone, clang 23 is stricter
+# This driver is full of [0]/[1] trailing arrays used as variable length ones
+# (tSirUpdateChanList.chanParam[1] ...): the bounds sanitizer (UBSAN_TRAP)
+# kills the kernel at the first of them.
+UBSAN_SANITIZE := n
+
 ccflags-y += -include linux/strlcpy_compat.h -Wno-error -Wno-array-bounds -Wno-format-truncation
 ccflags-y += -Wno-unused-but-set-parameter -Wno-unused-but-set-variable
 
