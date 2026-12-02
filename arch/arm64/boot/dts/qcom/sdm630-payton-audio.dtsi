@@ -863,7 +863,7 @@
 		compatible = "qcom,sdm660-asoc-snd-madera";
 		qcom,model = "sdm660-madera-snd-card";
 		qcom,msm-mclk-freq = <9600000>;
-		qcom,wcn-btfm;
+		/* No qcom,wcn-btfm: the Bluetooth audio codec (btfm_slim) is not carried */
 
 		asoc-platform = <&pcm0>, <&pcm1>, <&pcm2>, <&voip>, <&voice>,
 				<&loopback>, <&compress>, <&hostless>,
