@@ -1197,3 +1197,13 @@
 		};
 	};
 };
+
+&lpass_smmu {
+	/*
+	 * The ADSP's FastRPC contexts and the audio ION heap are behind it.
+	 * The firmware owns part of the context banks, as on the other SMMUs:
+	 * keep them.
+	 */
+	qcom,skip-init;
+	status = "okay";
+};
