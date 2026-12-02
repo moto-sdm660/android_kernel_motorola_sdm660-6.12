@@ -9,6 +9,9 @@
 
 &adsp_pil {
 	glink-edge {
+		/* the techpack's apr_tal_rpmsg tells the ADSP from the modem by this */
+		mbox-names = "adsp_smem";
+
 		/* the msm-4.19 techpack has its own APR over this channel */
 		/delete-node/ apr;
 
