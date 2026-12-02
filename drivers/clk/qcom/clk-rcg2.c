@@ -1046,6 +1046,12 @@ static int clk_gfx3d_determine_rate(struct clk_hw *hw,
 	xo = clk_hw_get_parent_by_index(hw, 0);
 	if (req->rate == clk_hw_get_rate(xo)) {
 		req->best_parent_hw = xo;
+		/*
+		 * Without this the framework keeps the old parent's rate (the
+		 * PLL's) and asks the XO to go there: -EINVAL, so the GPU
+		 * could never go down to its 19.2 MHz level.
+		 */
+		req->best_parent_rate = req->rate;
 		return 0;
 	}
 
@@ -1104,8 +1110,8 @@ static int clk_gfx3d_set_rate_and_parent(struct clk_hw *hw, unsigned long rate,
 	int ret;
 
 	cfg = rcg->parent_map[index].cfg << CFG_SRC_SEL_SHIFT;
-	/* On some targets, the GFX3D RCG may need to divide PLL frequency */
-	if (cgfx->div > 1)
+	/* On some targets, the GFX3D RCG may need to divide PLL frequency (not the XO's) */
+	if (cgfx->div > 1 && index)
 		cfg |= ((2 * cgfx->div) - 1) << CFG_SRC_DIV_SHIFT;
 
 	ret = regmap_write(rcg->clkr.regmap, rcg->cmd_rcgr + CFG_REG, cfg);
