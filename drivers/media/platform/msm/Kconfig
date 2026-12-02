@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# msm-4.19 camera 2.0 (legacy) for the mm-camera2 userspace of the Motorola SDM660 phones
+
+menuconfig MSM_CAMERA
+	bool "QTI MSM camera and video capture support"
+	depends on ARCH_QCOM && VIDEO_DEV && I2C
+
+config MSM_CAMERA_DEBUG
+	bool "QTI MSM camera debugging with printk"
+	depends on MSM_CAMERA
+
+menuconfig MSMB_CAMERA
+	bool "QTI MSM camera and video capture 2.0 support"
+	depends on ARCH_QCOM && VIDEO_DEV && I2C
+	select MEDIA_CONTROLLER
+	select VIDEOBUF2_CORE
+
+config MSMB_CAMERA_DEBUG
+	bool "QTI MSM camera 2.0 debugging with printk"
+	depends on MSMB_CAMERA
+
+if MSMB_CAMERA
+source "drivers/media/platform/msm/camera_v2-legacy/Kconfig"
+endif
