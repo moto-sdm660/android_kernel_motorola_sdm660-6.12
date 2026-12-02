@@ -331,8 +331,14 @@
 
 &adsp_pil {
 	firmware-name = "adsp.mdt";
-	/* Booted by init.qcom.rc once the firmware partition is mounted */
-	qcom,sysfs-boot-name = "boot_adsp";
+	/*
+	 * Booted by init.qcom.rc once the firmware partition is mounted: it
+	 * writes /sys/kernel/boot_adsp/boot, which is the audio techpack's
+	 * adsp-loader (subsystem_get("adsp") on top of this remoteproc). This
+	 * one only keeps auto_boot off, with its own name: "boot_adsp" is taken
+	 * and the clash failed the whole probe (-ENOMEM).
+	 */
+	qcom,sysfs-boot-name = "boot_adsp_rproc";
 };
 
 &remoteproc_mss {
@@ -844,6 +850,14 @@
 };
 
 &usb3 {
+	/*
+	 * High speed only, with no SuperSpeed PHY: the controller must take the
+	 * UTMI clock as its PIPE clock (as the 6.1 DT of this phone does), or
+	 * the endpoint commands time out: "dwc3 a800000.dwc3: failed to enable
+	 * ep0out" and adb never enumerates.
+	 */
+	qcom,select-utmi-as-pipe-clk;
+
 	/*
 	 * Same controller, named dwc3@a800000 like on the stock kernel: the
 	 * vendor USB gadget HAL and the bootloader's androidboot.usbcontroller
