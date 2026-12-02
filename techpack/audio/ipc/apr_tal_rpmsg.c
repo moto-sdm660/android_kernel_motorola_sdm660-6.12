@@ -9,6 +9,7 @@
 #include <linux/wait.h>
 #include <linux/delay.h>
 #include <linux/rpmsg.h>
+#include <ipc/apr.h>
 #include <ipc/apr_tal.h>
 #include <linux/of_device.h>
 
@@ -233,6 +234,7 @@ static int apr_tal_rpmsg_probe(struct rpmsg_device *rpdev)
 		apr_ch->channel_state = APR_CH_CONNECTED;
 		dev_set_drvdata(&rpdev->dev, apr_ch);
 		wake_up(&apr_ch->wait);
+		apr_adsp_channel_up();
 	} else if(strstr(dest, "mpss")) {
 		apr_ch =
 		&apr_svc_ch[APR_DL_SMD][APR_DEST_MODEM][APR_CLIENT_AUDIO];
@@ -263,6 +265,8 @@ static void apr_tal_rpmsg_remove(struct rpmsg_device *rpdev)
 	apr_ch->handle = NULL;
 	apr_ch->channel_state = APR_CH_DISCONNECTED;
 	dev_set_drvdata(&rpdev->dev, NULL);
+	if (apr_ch == &apr_svc_ch[APR_DL_SMD][APR_DEST_QDSP6][APR_CLIENT_AUDIO])
+		apr_adsp_channel_down();
 }
 
 static const struct rpmsg_device_id apr_tal_rpmsg_match[] = {

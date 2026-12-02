@@ -315,6 +315,36 @@ static void apr_adsp_up(void)
 	snd_event_notify(apr_priv->dev, SND_EVENT_UP);
 }
 
+/*
+ * The ADSP is booted by userspace and there is no protection domain
+ * service on this platform, so the audio notifier never reports it up. Its
+ * audio channel connecting is the same event: do what the notifier would.
+ */
+void apr_adsp_channel_up(void)
+{
+	if (!apr_priv)
+		return;
+	apr_adsp_up();
+	spin_lock(&apr_priv->apr_lock);
+	apr_priv->is_initial_boot = false;
+	spin_unlock(&apr_priv->apr_lock);
+}
+EXPORT_SYMBOL(apr_adsp_channel_up);
+
+void apr_adsp_channel_down(void)
+{
+	if (!apr_priv)
+		return;
+	spin_lock(&apr_priv->apr_lock);
+	if (apr_priv->is_initial_boot) {
+		spin_unlock(&apr_priv->apr_lock);
+		return;
+	}
+	spin_unlock(&apr_priv->apr_lock);
+	apr_adsp_down(AUDIO_NOTIFIER_SERVICE_DOWN);
+}
+EXPORT_SYMBOL(apr_adsp_channel_down);
+
 int apr_load_adsp_image(void)
 {
 	int rc = 0;
