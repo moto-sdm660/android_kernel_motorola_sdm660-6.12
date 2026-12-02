@@ -19005,23 +19005,66 @@ EXPORT_SYMBOL(hdd_driver_unload);
  *
  * Return: 'count' on success or a negative error code in case of failure
  */
+static DEFINE_MUTEX(wlan_boot_lock);
+
+static int wlan_boot_load(void)
+{
+	int ret = 0;
+
+	mutex_lock(&wlan_boot_lock);
+	if (wlan_loader->loaded_state) {
+		ret = -EALREADY;
+	} else if (hdd_driver_load()) {
+		ret = -EIO;
+	} else {
+		wlan_loader->loaded_state = MODULE_INITIALIZED;
+	}
+	mutex_unlock(&wlan_boot_lock);
+
+	return ret;
+}
+
 static ssize_t wlan_boot_cb(struct kobject *kobj,
 			    struct kobj_attribute *attr,
 			    const char *buf,
 			    size_t count)
 {
+	int ret = wlan_boot_load();
 
-	if (wlan_loader->loaded_state) {
+	if (ret == -EALREADY)
 		hdd_err("wlan driver already initialized");
-		return -EALREADY;
-	}
-
-	if (hdd_driver_load())
-		return -EIO;
-
-	wlan_loader->loaded_state = MODULE_INITIALIZED;
+	if (ret)
+		return ret;
 
 	return count;
+}
+
+/*
+ * Load the driver by itself once the firmware partitions are mounted, like
+ * the Android init does by writing boot_wlan: retry until the firmware can
+ * be loaded. Writing boot_wlan keeps working (-EALREADY once loaded).
+ */
+static bool wlan_autoload = true;
+module_param(wlan_autoload, bool, 0444);
+MODULE_PARM_DESC(wlan_autoload, "Load the WLAN driver at boot without boot_wlan");
+
+#define WLAN_AUTOLOAD_DELAY_MS		15000
+#define WLAN_AUTOLOAD_RETRY_MS		5000
+#define WLAN_AUTOLOAD_TRIES		60
+
+static void wlan_autoload_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(wlan_autoload_work, wlan_autoload_fn);
+static int wlan_autoload_tries;
+
+static void wlan_autoload_fn(struct work_struct *work)
+{
+	int ret = wlan_boot_load();
+
+	if (ret == -EALREADY || !ret)
+		return;
+	if (++wlan_autoload_tries < WLAN_AUTOLOAD_TRIES)
+		schedule_delayed_work(&wlan_autoload_work,
+				      msecs_to_jiffies(WLAN_AUTOLOAD_RETRY_MS));
 }
 
 /**
@@ -19092,6 +19135,10 @@ static int wlan_init_sysfs(void)
 		goto error_return;
 	}
 
+	if (wlan_autoload)
+		schedule_delayed_work(&wlan_autoload_work,
+				      msecs_to_jiffies(WLAN_AUTOLOAD_DELAY_MS));
+
 	return 0;
 
 error_return:
@@ -19107,6 +19154,7 @@ error_return:
  */
 static int wlan_deinit_sysfs(void)
 {
+	cancel_delayed_work_sync(&wlan_autoload_work);
 	if (!wlan_loader) {
 		hdd_err("wlan_loader is null");
 		return -EINVAL;
