@@ -75,6 +75,61 @@
 #define DMA_ATTR_FORCE_COHERENT		0
 #endif
 
+/* msm camera legacy kernel APIs */
+#include <linux/platform_device.h>
+#include <asm/cacheflush.h>
+#define dmac_flush_range(s, e)	dcache_clean_inval_poc((unsigned long)(s), (unsigned long)(e))
+#include <linux/gpio.h>
+#include <linux/gpio/consumer.h>
+static inline void gpio_free_array(const struct gpio *array, size_t num)
+{
+	while (num--)
+		gpio_free((array++)->gpio);
+}
+#include <linux/clk.h>
+#include <media/v4l2-dev.h>
+#define VFL_TYPE_GRABBER	VFL_TYPE_VIDEO
+#ifndef V4L2_PIX_FMT_SBGGR10DPCM6
+#define V4L2_PIX_FMT_SBGGR10DPCM6 v4l2_fourcc('b', 'B', 'A', '6')
+#define V4L2_PIX_FMT_SGBRG10DPCM6 v4l2_fourcc('b', 'G', 'A', '6')
+#define V4L2_PIX_FMT_SGRBG10DPCM6 v4l2_fourcc('B', 'D', '1', '6')
+#define V4L2_PIX_FMT_SRGGB10DPCM6 v4l2_fourcc('b', 'R', 'A', '6')
+#endif
+#define DOMAIN_ATTR_FAULT_MODEL_NO_STALL	0
+struct iommu_domain;
+static inline int iommu_domain_set_attr(struct iommu_domain *d, int attr, void *data) { return 0; }
+#define CLKFLAG_RETAIN_PERIPH		0
+#define CLKFLAG_NORETAIN_PERIPH		0
+#define CLKFLAG_RETAIN_MEM		0
+#define CLKFLAG_NORETAIN_MEM		0
+#define CLKFLAG_INVERT			0
+#define CLKFLAG_NORESET			0
+static inline int clk_set_flags(struct clk *clk, unsigned long flags) { return 0; }
+
+static inline int of_gpio_count(const struct device_node *np)
+{
+	int n = of_count_phandle_with_args(np, "gpios", "#gpio-cells");
+
+	return n < 0 ? 0 : n;
+}
+
+static inline int of_get_gpio(const struct device_node *np, int index)
+{
+	struct gpio_desc *d = fwnode_gpiod_get_index(of_fwnode_handle((struct device_node *)np),
+						     NULL, index, GPIOD_ASIS, "msm-cam");
+
+	if (IS_ERR(d))
+		return PTR_ERR(d);
+	return desc_to_gpio(d);
+}
+
+/* msm camera: the KGSL frequency limits it asks for (stubs in the camera common/cam_stubs.c) */
+#define KGSL_DEVICE_3D0	0
+void *kgsl_pwr_limits_add(u32 id);
+void kgsl_pwr_limits_del(void *limit);
+int kgsl_pwr_limits_set_freq(void *limit, unsigned int freq);
+void kgsl_pwr_limits_set_default(void *limit);
+
 /* msm-4.x subsystem API, see soc/subsys_compat.c */
 void *subsystem_get(const char *name);
 void *subsystem_get_with_fwname(const char *name, const char *fw_name);
