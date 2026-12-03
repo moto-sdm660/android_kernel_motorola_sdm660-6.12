@@ -2120,7 +2120,7 @@ err_nobulk:
 	return ret;
 }
 
-static int ngd_slim_remove(struct platform_device *pdev)
+static void ngd_slim_remove(struct platform_device *pdev)
 {
 	struct msm_slim_ctrl *dev = platform_get_drvdata(pdev);
 
@@ -2147,7 +2147,6 @@ static int ngd_slim_remove(struct platform_device *pdev)
 	iounmap(dev->base);
 	kfree(dev->wr_comp);
 	kfree(dev);
-	return 0;
 }
 
 #ifdef CONFIG_PM
