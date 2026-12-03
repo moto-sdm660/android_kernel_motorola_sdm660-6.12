@@ -2136,6 +2136,30 @@ static int do_transfer(struct snd_pcm_substream *substream, int c,
 	return transfer(substream, c, hwoff, &iter, bytes);
 }
 
+/*
+ * The msm-4.19 PCM drivers still provide the pre-6.5 copy_user/copy_kernel
+ * callbacks, which take plain pointers; bridge them to the iov_iter based
+ * transfer function.
+ */
+static int msm_copy_compat(struct snd_pcm_substream *substream, int channel,
+			   unsigned long pos, struct iov_iter *iter,
+			   unsigned long bytes)
+{
+	const struct snd_pcm_ops *ops = substream->ops;
+
+	if (iov_iter_is_kvec(iter)) {
+		if (!ops->copy_kernel)
+			return -EINVAL;
+		return ops->copy_kernel(substream, channel, pos,
+					iter->kvec->iov_base + iter->iov_offset,
+					bytes);
+	}
+	if (!iter_is_ubuf(iter) || !ops->copy_user)
+		return -EINVAL;
+	return ops->copy_user(substream, channel, pos,
+			      iter->ubuf + iter->iov_offset, bytes);
+}
+
 /* call transfer function with the converted pointers and sizes;
  * for interleaved mode, it's one shot for all samples
  */
@@ -2219,7 +2243,8 @@ static int pcm_sanity_check(struct snd_pcm_substream *substream)
 	if (substream->hw_no_buffer)
 		pr_debug("%s: warning this PCM is host less\n", __func__);
 	runtime = substream->runtime;
-	if (snd_BUG_ON(!substream->ops->copy && !runtime->dma_area))
+	if (snd_BUG_ON(!substream->ops->copy && !substream->ops->copy_user &&
+		       !runtime->dma_area))
 		return -EINVAL;
 	if (runtime->state == SNDRV_PCM_STATE_OPEN)
 		return -EBADFD;
@@ -2327,6 +2352,8 @@ snd_pcm_sframes_t __snd_pcm_lib_xfer(struct snd_pcm_substream *substream,
 	} else {
 		if (substream->ops->copy)
 			transfer = substream->ops->copy;
+		else if (substream->ops->copy_user)
+			transfer = msm_copy_compat;
 		else
 			transfer = is_playback ?
 				default_write_copy : default_read_copy;
