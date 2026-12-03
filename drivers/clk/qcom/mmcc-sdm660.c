@@ -2828,8 +2828,14 @@ static void sdm630_clock_override(void)
 
 static int mmcc_660_probe(struct platform_device *pdev)
 {
+	struct clk_hw *keep[] = {
+		&mnoc_ahb_clk.clkr.hw,
+		&bimc_smmu_ahb_clk.clkr.hw,
+		&bimc_smmu_axi_clk.clkr.hw,
+	};
 	struct regmap *regmap;
 	bool is_sdm630;
+	int ret, i;
 
 	is_sdm630 = !!device_get_match_data(&pdev->dev);
 
@@ -2847,7 +2853,25 @@ static int mmcc_660_probe(struct platform_device *pdev)
 	clk_alpha_pll_configure(&mmpll8, regmap, &mmpll8_config);
 	clk_alpha_pll_configure(&mmpll10, regmap, &mmpll10_config);
 
-	return qcom_cc_really_probe(&pdev->dev, &mmcc_660_desc, regmap);
+	ret = qcom_cc_really_probe(&pdev->dev, &mmcc_660_desc, regmap);
+	if (ret)
+		return ret;
+
+	/*
+	 * The display reads and writes its registers through mnoc_ahb and the
+	 * MMSS SMMUs through the two bimc_smmu clocks. The msm-4.19 camera
+	 * blocks vote them off whenever they power down (every failed sensor
+	 * probe) and nothing else holds them: the SoC hangs on the next MDSS
+	 * access. Keep one reference for good.
+	 */
+	for (i = 0; i < ARRAY_SIZE(keep); i++) {
+		struct clk *clk = devm_clk_hw_get_clk(&pdev->dev, keep[i], NULL);
+
+		if (!IS_ERR(clk))
+			clk_prepare_enable(clk);
+	}
+
+	return 0;
 }
 
 static struct platform_driver mmcc_660_driver = {
