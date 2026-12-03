@@ -13,6 +13,7 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/of_device.h>
+#include <linux/of_gpio.h>
 #include <linux/compat.h>
 #include <linux/uaccess.h>
 #include <linux/gpio/driver.h>
@@ -113,14 +114,14 @@ static inline int of_gpio_count(const struct device_node *np)
 	return n < 0 ? 0 : n;
 }
 
+/*
+ * msm-4.19 of_get_gpio() only returns the number of the GPIO. fwnode_gpiod_get_index()
+ * also requests it, and the msm camera probes (eeprom, actuator, ir_cut, cci, sensor)
+ * never free it, so every later lookup of the same pin fails with -EBUSY.
+ */
 static inline int of_get_gpio(const struct device_node *np, int index)
 {
-	struct gpio_desc *d = fwnode_gpiod_get_index(of_fwnode_handle((struct device_node *)np),
-						     NULL, index, GPIOD_ASIS, "msm-cam");
-
-	if (IS_ERR(d))
-		return PTR_ERR(d);
-	return desc_to_gpio(d);
+	return of_get_named_gpio(np, "gpios", index);
 }
 
 /* msm camera: the KGSL frequency limits it asks for (stubs in the camera common/cam_stubs.c) */
