@@ -78,12 +78,36 @@ static long media_device_get_info(struct media_device *dev, void *arg)
 	return 0;
 }
 
+static u32 legacy_entity_id(struct media_device *mdev, struct media_entity *ent)
+{
+	struct media_entity *entity;
+	u32 n = 0;
+
+	media_device_for_each_entity(entity, mdev) {
+		n++;
+		if (entity == ent)
+			break;
+	}
+	return n;
+}
+
 static struct media_entity *find_entity(struct media_device *mdev, u32 id)
 {
 	struct media_entity *entity;
 	int next = id & MEDIA_ENT_ID_FLAG_NEXT;
 
 	id &= ~MEDIA_ENT_ID_FLAG_NEXT;
+
+	if (mdev->legacy_entity_ids) {
+		u32 index = next ? id + 1 : id;
+		u32 n = 0;
+
+		media_device_for_each_entity(entity, mdev) {
+			if (++n == index)
+				return entity;
+		}
+		return NULL;
+	}
 
 	media_device_for_each_entity(entity, mdev) {
 		if (((media_entity_id(entity) == id) && !next) ||
@@ -106,7 +130,8 @@ static long media_device_enum_entities(struct media_device *mdev, void *arg)
 
 	memset(entd, 0, sizeof(*entd));
 
-	entd->id = media_entity_id(ent);
+	entd->id = mdev->legacy_entity_ids ? legacy_entity_id(mdev, ent) :
+					     media_entity_id(ent);
 	if (ent->name)
 		strscpy(entd->name, ent->name, sizeof(entd->name));
 	entd->type = ent->function;

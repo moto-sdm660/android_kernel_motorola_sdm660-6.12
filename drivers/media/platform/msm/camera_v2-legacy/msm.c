@@ -1357,6 +1357,8 @@ static int msm_probe(struct platform_device *pdev)
 		goto mdev_fail;
 	}
 	media_device_init(msm_v4l2_dev->mdev);
+	/* The HAL walks the entities by consecutive ids */
+	msm_v4l2_dev->mdev->legacy_entity_ids = true;
 	strlcpy(msm_v4l2_dev->mdev->model, MSM_CONFIGURATION_NAME,
 			sizeof(msm_v4l2_dev->mdev->model));
 	msm_v4l2_dev->mdev->dev = &(pdev->dev);

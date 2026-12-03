@@ -153,6 +153,11 @@ struct media_device {
 	char bus_info[32];
 	u32 hw_revision;
 
+	/* MEDIA_IOC_ENUM_ENTITIES hands out consecutive ids (1, 2, 3...), as
+	 * kernels before 4.7 did: pre-MC userspace such as the msm camera HAL
+	 * walks the entities that way and stops at the first gap. */
+	bool legacy_entity_ids;
+
 	u64 topology_version;
 
 	u32 id;
