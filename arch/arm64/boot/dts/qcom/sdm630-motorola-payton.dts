@@ -1389,3 +1389,31 @@ soc {
 #include "sdm630-payton-audio.dtsi"
 
 #include "sdm630-payton-camera.dtsi"
+
+/*
+ * The ADSP (and the SSC sensors behind it) is told when the AP suspends and
+ * resumes: "sleepstate" is written by the AP, "sleepstate_see" is the ADSP's
+ * answer
+ */
+&{/smp2p-adsp} {
+	sleepstate_smp2p_out: sleepstate-out {
+		qcom,entry-name = "sleepstate";
+		#qcom,smem-state-cells = <1>;
+	};
+
+	sleepstate_smp2p_in: sleepstate-in {
+		qcom,entry-name = "sleepstate_see";
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
+};
+
+&{/} {
+	smp2p-sleepstate {
+		compatible = "qcom,smp2p-sleepstate";
+		qcom,smem-states = <&sleepstate_smp2p_out 0>;
+		interrupt-parent = <&sleepstate_smp2p_in>;
+		interrupts = <0 0>;
+		interrupt-names = "smp2p-sleepstate-in";
+	};
+};
