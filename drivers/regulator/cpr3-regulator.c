@@ -25,6 +25,7 @@
 #include <linux/string.h>
 #include <linux/uaccess.h>
 #include <linux/regulator/driver.h>
+#include <linux/panic_notifier.h>
 #include <linux/regulator/machine.h>
 #include <linux/regulator/of_regulator.h>
 #include <linux/regulator/msm-ldo-regulator.h>
@@ -32,6 +33,16 @@
 #include <soc/qcom/spm.h>
 
 #include "cpr3-regulator.h"
+
+/*
+ * The msm-4.19 SPM AVS interface (SAW AVS interrupts of CPR3 controllers). The
+ * CPRh controllers of the SDM630/SDM660 do not use it.
+ */
+#define MSM_SPM_AVS_IRQ_MAX	2
+static inline int msm_spm_avs_enable_irq(unsigned int cpu, int irq) { return 0; }
+static inline int msm_spm_avs_disable_irq(unsigned int cpu, int irq) { return 0; }
+static inline int msm_spm_avs_clear_irq(unsigned int cpu, int irq) { return 0; }
+static inline int msm_spm_probe_done(void) { return 0; }
 
 #define CPR3_REGULATOR_CORNER_INVALID	(-1)
 #define CPR3_RO_MASK			GENMASK(CPR3_RO_COUNT - 1, 0)
@@ -4927,7 +4938,7 @@ static int cpr3_regulator_vreg_register(struct cpr3_regulator *vreg)
 	config.init_data	= init_data;
 	config.of_node		= vreg->of_node;
 
-	vreg->rdev = regulator_register(rdesc, &config);
+	vreg->rdev = regulator_register(vreg->thread->ctrl->dev, rdesc, &config);
 	if (IS_ERR(vreg->rdev)) {
 		rc = PTR_ERR(vreg->rdev);
 		cpr3_err(vreg, "regulator_register failed, rc=%d\n", rc);
@@ -5220,7 +5231,7 @@ static const struct file_operations cpr3_debug_quot_fops = {
 	.open	 = cpr3_debug_quot_open,
 	.release = cpr3_debug_quot_release,
 	.read	 = cpr3_debug_quot_read,
-	.llseek  = no_llseek,
+	.llseek  = noop_llseek,
 };
 
 /**

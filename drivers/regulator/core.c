@@ -3460,6 +3460,31 @@ int regulator_hardware_enable(struct regulator *regulator, bool enable)
 EXPORT_SYMBOL_GPL(regulator_hardware_enable);
 
 /**
+ * regulator_list_corner_voltage - the maximum voltage in uV the regulator can
+ *	be set to when it runs at a voltage corner (msm-4.19 CPR3 regulators,
+ *	whose "voltage" is a corner number)
+ * @regulator: regulator source
+ * @corner: voltage corner
+ */
+int regulator_list_corner_voltage(struct regulator *regulator, int corner)
+{
+	struct regulator_dev *rdev = regulator->rdev;
+	int ret;
+
+	if (corner < rdev->constraints->min_uV ||
+	    corner > rdev->constraints->max_uV ||
+	    !rdev->desc->ops->list_corner_voltage)
+		return -EINVAL;
+
+	regulator_lock(rdev);
+	ret = rdev->desc->ops->list_corner_voltage(rdev, corner);
+	regulator_unlock(rdev);
+
+	return ret;
+}
+EXPORT_SYMBOL(regulator_list_corner_voltage);
+
+/**
  * regulator_get_linear_step - return the voltage step size between VSEL values
  * @regulator: regulator source
  *

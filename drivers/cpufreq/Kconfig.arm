@@ -270,3 +270,10 @@ config ARM_PXA2xx_CPUFREQ
 	  This add the CPUFreq driver support for Intel PXA2xx SOCs.
 
 	  If in doubt, say N.
+
+config ARM_QCOM_OSM_CPUFREQ
+	bool "Qualcomm OSM CPU frequency driver for SDM630/SDM660"
+	depends on CLOCK_CPU_OSM_660 && PM_OPP
+	help
+	  CPU frequency scaling of the Kryo clusters on top of the msm-4.19
+	  OSM clock driver.

@@ -160,4 +160,4 @@ obj-$(CONFIG_KPSS_XCC) += kpss-xcc.o
 obj-$(CONFIG_QCOM_HFPLL) += hfpll.o
 obj-$(CONFIG_KRAITCC) += krait-cc.o
 
-obj-$(CONFIG_CLOCK_CPU_OSM_660) += clk-cpu-osm-660.o clk-debug.o
+obj-$(CONFIG_CLOCK_CPU_OSM_660) += clk-cpu-osm-660.o

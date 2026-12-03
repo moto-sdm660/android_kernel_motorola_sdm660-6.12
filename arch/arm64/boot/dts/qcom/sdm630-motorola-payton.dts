@@ -1400,6 +1400,7 @@ soc {
 #include "sdm630-payton-audio.dtsi"
 
 #include "sdm630-payton-camera.dtsi"
+#include "sdm630-payton-cpufreq.dtsi"
 
 /*
  * The ADSP (and the SSC sensors behind it) is told when the AP suspends and

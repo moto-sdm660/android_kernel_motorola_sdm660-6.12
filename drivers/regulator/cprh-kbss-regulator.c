@@ -2400,11 +2400,11 @@ static int cprh_kbss_regulator_probe(struct platform_device *pdev)
 	return cpr3_regulator_register(pdev, ctrl);
 }
 
-static int cprh_kbss_regulator_remove(struct platform_device *pdev)
+static void cprh_kbss_regulator_remove(struct platform_device *pdev)
 {
 	struct cpr3_controller *ctrl = platform_get_drvdata(pdev);
 
-	return cpr3_regulator_unregister(ctrl);
+	cpr3_regulator_unregister(ctrl);
 }
 
 static struct platform_driver cprh_kbss_regulator_driver = {
