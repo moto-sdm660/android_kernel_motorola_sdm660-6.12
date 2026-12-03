@@ -554,6 +554,9 @@
 		reg-names = "vfe", "vfe_vbif", "vfe_fuse";
 		interrupts = <GIC_SPI 314 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "vfe";
+		/* MASTER_VFE -> SLAVE_EBI: what msm-bus used to vote for */
+		interconnects = <&mnoc 5 &bimc 5>;
+		interconnect-names = "vfe-mem";
 		vdd-supply = <&gdsc_vfe0>;
 		camss-vdd-supply = <&gdsc_camss_top>;
 		smmu-vdd-supply = <&gdsc_bimc_smmu>;
@@ -637,6 +640,8 @@
 		reg-names = "vfe", "vfe_vbif", "vfe_fuse";
 		interrupts = <GIC_SPI 315 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "vfe";
+		interconnects = <&mnoc 5 &bimc 5>;
+		interconnect-names = "vfe-mem";
 		vdd-supply = <&gdsc_vfe1>;
 		camss-vdd-supply = <&gdsc_camss_top>;
 		smmu-vdd-supply = <&gdsc_bimc_smmu>;

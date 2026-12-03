@@ -13,6 +13,8 @@
 #include <linux/module.h>
 #include <linux/ratelimit.h>
 #include <linux/clk.h>
+#include <linux/interconnect.h>
+#include <linux/math64.h>
 #include <linux/sched/clock.h>
 
 
@@ -2537,6 +2539,11 @@ uint32_t msm_vfe47_stats_get_frame_id(
 void msm_vfe47_deinit_bandwidth_mgr(
 		struct msm_isp_bandwidth_mgr *isp_bandwidth_mgr)
 {
+	if (isp_bandwidth_mgr->icc) {
+		icc_set_bw(isp_bandwidth_mgr->icc, 0, 0);
+		icc_put(isp_bandwidth_mgr->icc);
+		isp_bandwidth_mgr->icc = NULL;
+	}
 	msm_bus_scale_client_update_request(
 	   isp_bandwidth_mgr->bus_client, 0);
 	msm_bus_scale_unregister_client(isp_bandwidth_mgr->bus_client);
@@ -2548,6 +2555,20 @@ int msm_vfe47_init_bandwidth_mgr(struct vfe_device *vfe_dev,
 {
 	int rc = 0;
 
+	/*
+	 * msm-bus is gone: ask the interconnect for the bandwidth between the
+	 * VFE and the DDR instead (the "vfe-mem" path of the vfe node).
+	 */
+	isp_bandwidth_mgr->icc = of_icc_get(&vfe_dev->pdev->dev, "vfe-mem");
+	if (IS_ERR(isp_bandwidth_mgr->icc)) {
+		pr_err("%s: no interconnect path for the VFE: %ld\n", __func__,
+			PTR_ERR(isp_bandwidth_mgr->icc));
+		isp_bandwidth_mgr->icc = NULL;
+	} else if (isp_bandwidth_mgr->icc) {
+		icc_set_bw(isp_bandwidth_mgr->icc,
+			   div_u64(MSM_ISP_MIN_AB, 1000),
+			   div_u64(MSM_ISP_MIN_IB, 1000));
+	}
 	isp_bandwidth_mgr->bus_client =
 		msm_bus_scale_register_client(&msm_isp_bus_client_pdata);
 	if (!isp_bandwidth_mgr->bus_client) {
@@ -2588,6 +2609,11 @@ int msm_vfe47_update_bandwidth(
 	}
 	msm_bus_scale_client_update_request(isp_bandwidth_mgr->bus_client,
 		isp_bandwidth_mgr->bus_vector_active_idx);
+	if (isp_bandwidth_mgr->icc) {
+		/* msm-bus counted bytes per second, the interconnect kB/s */
+		icc_set_bw(isp_bandwidth_mgr->icc, div_u64(ab, 1000),
+			   div_u64(ib, 1000));
+	}
 	/* Insert into circular buffer */
 	msm_isp_update_req_history(isp_bandwidth_mgr->bus_client,
 		ab, ib,

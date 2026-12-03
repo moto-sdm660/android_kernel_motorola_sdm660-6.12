@@ -309,7 +309,10 @@ struct msm_isp_bandwidth_info {
 	uint64_t ib;
 };
 
+struct icc_path;
+
 struct msm_isp_bandwidth_mgr {
+	struct icc_path *icc;
 	uint32_t bus_client;
 	uint32_t bus_vector_active_idx;
 	uint32_t use_count;
