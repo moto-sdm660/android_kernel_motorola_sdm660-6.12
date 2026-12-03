@@ -412,6 +412,9 @@
 		qcom,clock-rates = <0 0 0 0 200000000 200000000 0 0 0 0 0>;
 		qcom,min-clock-rate = <200000000>;
 		qcom,bus-master = <1>;
+		/* MASTER_CPP -> SLAVE_EBI, the vote of its own bus client */
+		interconnects = <&mnoc 0 &bimc 5>;
+		interconnect-names = "mem";
 		qcom,vbif-qos-setting = <0x550 0x55555555>,
 			<0x554 0x55555555>,
 			<0x558 0x55555555>,

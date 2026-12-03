@@ -27,9 +27,12 @@
 #include <linux/string.h>
 #include <linux/msm-bus.h>
 #include <linux/clk.h>
+#include <linux/interconnect.h>
+#include <linux/math64.h>
 #include "cam_soc_api.h"
 
 struct msm_cam_bus_pscale_data {
+	struct icc_path *icc;
 	struct msm_bus_scale_pdata *pdata;
 	uint32_t bus_client;
 	uint32_t num_usecases;
@@ -997,6 +1000,13 @@ uint32_t msm_camera_register_bus_client(struct platform_device *pdev,
 			return -EINVAL;
 		g_cv[id].dyn_vote = of_property_read_bool(of_node,
 				"qcom,msm-bus-vector-dyn-vote");
+		/*
+		 * The "mem" path of the node (its master to the DDR) takes the
+		 * place of the msm-bus vote
+		 */
+		g_cv[id].icc = of_icc_get(&pdev->dev, "mem");
+		if (IS_ERR(g_cv[id].icc))
+			g_cv[id].icc = NULL;
 		g_cv[id].pdata = NULL;
 		g_cv[id].bus_client = 1;
 		g_cv[id].vector_index = 0;
@@ -1077,6 +1087,11 @@ uint32_t msm_camera_update_bus_bw(int id, uint64_t ab, uint64_t ib)
 		pr_err("dynamic update not allowed\n");
 		return -EINVAL;
 	}
+	if (g_cv[id].icc) {
+		/* msm-bus counted bytes per second, the interconnect kB/s */
+		icc_set_bw(g_cv[id].icc, div_u64(ab, 1000), div_u64(ib, 1000));
+		return 0;
+	}
 	if (!g_cv[id].pdata)	/* no legacy msm-bus: nothing to vote */
 		return 0;
 
@@ -1134,6 +1149,11 @@ uint32_t msm_camera_unregister_bus_client(enum cam_bus_client id)
 	CDBG("UnRegister client ID: %d\n", id);
 
 	mutex_destroy(&g_cv[id].lock);
+	if (g_cv[id].icc) {
+		icc_set_bw(g_cv[id].icc, 0, 0);
+		icc_put(g_cv[id].icc);
+		g_cv[id].icc = NULL;
+	}
 	msm_bus_scale_unregister_client(g_cv[id].bus_client);
 	g_cv[id].bus_client = 0;
 	g_cv[id].num_usecases = 0;
