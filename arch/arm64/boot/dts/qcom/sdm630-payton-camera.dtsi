@@ -182,7 +182,7 @@
 		reg-names = "csid";
 		interrupts = <GIC_SPI 296 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "csid";
-		qcom,csi-vdd-voltage = <1200000>;
+		qcom,csi-vdd-voltage = <1232000>;
 		qcom,mipi-csi-vdd-supply = <&vreg_l1a_1p225>;
 		gdscr-supply = <&gdsc_camss_top>;
 		vdd_sec-supply = <&vreg_l1b_0p925>;
@@ -223,7 +223,7 @@
 		reg-names = "csid";
 		interrupts = <GIC_SPI 297 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "csid";
-		qcom,csi-vdd-voltage = <1200000>;
+		qcom,csi-vdd-voltage = <1232000>;
 		qcom,mipi-csi-vdd-supply = <&vreg_l1a_1p225>;
 		gdscr-supply = <&gdsc_camss_top>;
 		vdd_sec-supply = <&vreg_l1b_0p925>;
@@ -264,7 +264,7 @@
 		reg-names = "csid";
 		interrupts = <GIC_SPI 298 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "csid";
-		qcom,csi-vdd-voltage = <1200000>;
+		qcom,csi-vdd-voltage = <1232000>;
 		qcom,mipi-csi-vdd-supply = <&vreg_l1a_1p225>;
 		gdscr-supply = <&gdsc_camss_top>;
 		vdd_sec-supply = <&vreg_l1b_0p925>;
@@ -305,7 +305,7 @@
 		reg-names = "csid";
 		interrupts = <GIC_SPI 299 IRQ_TYPE_EDGE_RISING>;
 		interrupt-names = "csid";
-		qcom,csi-vdd-voltage = <1200000>;
+		qcom,csi-vdd-voltage = <1232000>;
 		qcom,mipi-csi-vdd-supply = <&vreg_l1a_1p225>;
 		gdscr-supply = <&gdsc_camss_top>;
 		vdd_sec-supply = <&vreg_l1b_0p925>;
