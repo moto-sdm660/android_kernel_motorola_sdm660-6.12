@@ -2920,7 +2920,7 @@ static void populate_debugfs_dir(struct clk_osm *c)
 		}
 	}
 
-	c->debugfs = debugfs_create_dir(c->hw.init->name, osm_debugfs_base);
+	c->debugfs = debugfs_create_dir(clk_hw_get_name(&c->hw), osm_debugfs_base);
 	if (IS_ERR_OR_NULL(c->debugfs)) {
 		pr_err("osm debugfs directory creation failed\n");
 		return;
