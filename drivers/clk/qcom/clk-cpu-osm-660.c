@@ -35,8 +35,20 @@
 #include "clk-regmap.h"
 #include "clk-rcg.h"
 
+/*
+ * The OSM sequencer is programmed through secure writes: the 4.19 scm_io_write()
+ * returned nothing. A refused write leaves the sequencer unloaded, and the CPUs
+ * stay on the auxiliary clock, so say it.
+ */
+static inline void scm_io_write(phys_addr_t addr, u32 val)
+{
+	int rc = qcom_scm_io_writel(addr, val);
+
+	if (rc)
+		pr_err("OSM: secure write of %pa failed, rc=%d\n", &addr, rc);
+}
+
 /* msm-4.19 names on the 6.12 kernel */
-#define scm_io_write(addr, val)	qcom_scm_io_writel(addr, val)
 #define get_online_cpus()	cpus_read_lock()
 #define put_online_cpus()	cpus_read_unlock()
 
