@@ -824,13 +824,14 @@ static struct clk_fixed_factor sys_apcsaux_clk_gcc = {
 static struct clk_init_data osm_clks_init[] = {
 	[0] = {
 		.name = "pwrcl_clk",
-		.parent_names = (const char *[]){ "cxo_a" },
+		/* the XO of the DT clocks: "cxo_a" is not a clock name on 6.12 */
+		.parent_data = &(const struct clk_parent_data){ .fw_name = "xo_a" },
 		.num_parents = 1,
 		.ops = &clk_ops_cpu_osm_660,
 	},
 	[1] = {
 		.name = "perfcl_clk",
-		.parent_names = (const char *[]){ "cxo_a" },
+		.parent_data = &(const struct clk_parent_data){ .fw_name = "xo_a" },
 		.num_parents = 1,
 		.ops = &clk_ops_cpu_osm_660,
 	},
