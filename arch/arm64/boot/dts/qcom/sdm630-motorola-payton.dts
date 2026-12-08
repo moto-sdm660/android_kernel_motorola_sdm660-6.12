@@ -1417,3 +1417,13 @@ soc {
 		interrupt-names = "smp2p-sleepstate-in";
 	};
 };
+
+&{/soc} {
+	/* The APSS watchdog; userspace (watchdogd) feeds it */
+	watchdog@17817000 {
+		compatible = "qcom,kpss-wdt";
+		reg = <0x17817000 0x1000>;
+		clocks = <&sleep_clk>;
+		timeout-sec = <30>;
+	};
+};
