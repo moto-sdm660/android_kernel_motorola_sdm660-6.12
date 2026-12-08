@@ -814,6 +814,9 @@
 			<0x324 0x31>,
 			<0x330 0x31>,
 			<0x33c 0x0>;
+		/* MASTER_JPEG -> SLAVE_EBI */
+		interconnects = <&mnoc 1 &bimc 5>;
+		interconnect-names = "mem";
 		qcom,msm-bus,name = "msm_camera_jpeg0";
 		qcom,msm-bus,num-cases = <2>;
 		qcom,msm-bus,num-paths = <1>;
@@ -856,6 +859,9 @@
 		qcom,prefetch-reg-settings = <0x18c 0x11>,
 			<0x1a0 0x31>,
 			<0x1b0 0x31>;
+		/* MASTER_JPEG -> SLAVE_EBI */
+		interconnects = <&mnoc 1 &bimc 5>;
+		interconnect-names = "mem";
 		qcom,msm-bus,name = "msm_camera_jpeg_dma";
 		qcom,msm-bus,num-cases = <2>;
 		qcom,msm-bus,num-paths = <1>;

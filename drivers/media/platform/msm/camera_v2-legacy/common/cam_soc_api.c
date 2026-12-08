@@ -33,6 +33,7 @@
 
 struct msm_cam_bus_pscale_data {
 	struct icc_path *icc;
+	struct device_node *icc_node;
 	struct msm_bus_scale_pdata *pdata;
 	uint32_t bus_client;
 	uint32_t num_usecases;
@@ -1007,6 +1008,7 @@ uint32_t msm_camera_register_bus_client(struct platform_device *pdev,
 		g_cv[id].icc = of_icc_get(&pdev->dev, "mem");
 		if (IS_ERR(g_cv[id].icc))
 			g_cv[id].icc = NULL;
+		g_cv[id].icc_node = of_node;
 		g_cv[id].pdata = NULL;
 		g_cv[id].bus_client = 1;
 		g_cv[id].vector_index = 0;
@@ -1129,6 +1131,19 @@ uint32_t msm_camera_update_bus_vector(enum cam_bus_client id,
 	}
 
 	CDBG("Register client ID : %d vector idx: %d,\n", id, vector_index);
+	if (g_cv[id].icc) {
+		/* <master slave ab ib> per case, already in kB/s */
+		u32 ab, ib;
+
+		if (of_property_read_u32_index(g_cv[id].icc_node,
+				"qcom,msm-bus,vectors-KBps",
+				vector_index * 4 + 2, &ab) ||
+		    of_property_read_u32_index(g_cv[id].icc_node,
+				"qcom,msm-bus,vectors-KBps",
+				vector_index * 4 + 3, &ib))
+			return -EINVAL;
+		return icc_set_bw(g_cv[id].icc, ab, ib);
+	}
 	if (!g_cv[id].pdata)	/* no legacy msm-bus: nothing to vote */
 		return 0;
 	msm_bus_scale_client_update_request(g_cv[id].bus_client,
