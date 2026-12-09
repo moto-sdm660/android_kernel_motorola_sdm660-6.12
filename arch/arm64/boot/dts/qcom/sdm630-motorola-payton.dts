@@ -866,6 +866,17 @@
 	qcom,select-utmi-as-pipe-clk;
 
 	/*
+	 * msm-4.19 voted the USB's bus bandwidth (qcom,msm-bus,vectors-KBps:
+	 * 240 MB/s average, 800 MB/s peak while connected). Without a vote
+	 * nothing keeps the a2noc path of the controller up once the
+	 * interconnect sync_state drops the boot-time maximum.
+	 * MASTER_USB3 -> SLAVE_A2NOC_SNOC, and the CPU path to SLAVE_USB3_0.
+	 */
+	interconnects = <&a2noc 8 &a2noc 10>,
+			<&gnoc 0 &cnoc 34>;
+	interconnect-names = "usb-ddr", "apps-usb";
+
+	/*
 	 * Same controller, named dwc3@a800000 like on the stock kernel: the
 	 * vendor USB gadget HAL and the bootloader's androidboot.usbcontroller
 	 * both expect the UDC to be called a800000.dwc3.
