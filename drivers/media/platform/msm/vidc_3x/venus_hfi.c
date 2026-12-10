@@ -20,6 +20,7 @@
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/iommu.h>
+#include <linux/interconnect.h>
 #include <linux/iopoll.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
@@ -837,10 +838,10 @@ static int __vote_bandwidth(struct bus_info *bus,
 		*freq = clamp_t(typeof(*freq), *freq, bus->range[0],
 				bus->range[1]);
 
-	/* Bus Driver expects values in Bps */
-	ab = *freq * 1000;
-	dprintk(VIDC_PROF, "Voting bus %s to ab %llu\n", bus->name, ab);
-	rc = msm_bus_scale_update_bw(bus->client, ab, 0);
+	/* the vote is in kBps, as interconnect wants it (msm-bus: Bps) */
+	ab = *freq;
+	dprintk(VIDC_PROF, "Voting bus %s to ab %llu kBps\n", bus->name, ab);
+	rc = icc_set_bw(bus->path, ab, 0);
 	if (rc)
 		dprintk(VIDC_ERR, "Failed voting bus %s to ab %llu, rc=%d\n",
 				bus->name, ab, rc);
@@ -3820,8 +3821,8 @@ static void __deinit_bus(struct venus_hfi_device *device)
 	device->bus_vote = DEFAULT_BUS_VOTE;
 
 	venus_hfi_for_each_bus_reverse(device, bus) {
-		msm_bus_scale_unregister(bus->client);
-		bus->client = NULL;
+		icc_put(bus->path);
+		bus->path = NULL;
 	}
 }
 
@@ -3834,13 +3835,16 @@ static int __init_bus(struct venus_hfi_device *device)
 		return -EINVAL;
 
 	venus_hfi_for_each_bus(device, bus) {
-		bus->client = msm_bus_scale_register(bus->master, bus->slave,
-				bus->name, false);
-		if (IS_ERR_OR_NULL(bus->client)) {
-			rc = PTR_ERR(bus->client) ?: -EBADHANDLE;
-			dprintk(VIDC_ERR, "Failed to register bus %s: %d\n",
+		/*
+		 * 6.12: msm-bus is gone; each qcom,msm-vidc,bus node is the
+		 * interconnect path of the same name in the vidc node.
+		 */
+		bus->path = of_icc_get(&device->res->pdev->dev, bus->name);
+		if (IS_ERR_OR_NULL(bus->path)) {
+			rc = PTR_ERR(bus->path) ?: -ENODEV;
+			dprintk(VIDC_ERR, "Failed to get interconnect %s: %d\n",
 					bus->name, rc);
-			bus->client = NULL;
+			bus->path = NULL;
 			goto err_add_dev;
 		}
 	}
