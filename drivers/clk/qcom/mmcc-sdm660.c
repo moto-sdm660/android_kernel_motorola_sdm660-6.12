@@ -2621,6 +2621,12 @@ static struct gdsc camss_cpp_gdsc = {
 	},
 	.parent = &camss_top_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
+	/*
+	 * The CPP firmware power collapses the core between frames through
+	 * the GDSC's HW trigger: msm_cpp hands the GDSC over to it once the
+	 * firmware is loaded (qcom,support-hw-trigger in msm-4.19).
+	 */
+	.flags = HW_CTRL_TRIGGER,
 };
 
 /* This GDSC seems to hang the whole multimedia subsystem.

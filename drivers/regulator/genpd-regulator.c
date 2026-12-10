@@ -10,6 +10,7 @@
 #include <linux/regulator/machine.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/pm_domain.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/of_regulator.h>
 
@@ -17,6 +18,7 @@ struct genpd_reg {
 	struct device *dev;
 	struct regulator_desc desc;
 	bool on;
+	bool hw_mode;
 };
 
 static int genpd_reg_enable(struct regulator_dev *rdev)
@@ -33,6 +35,9 @@ static int genpd_reg_disable(struct regulator_dev *rdev)
 {
 	struct genpd_reg *g = rdev_get_drvdata(rdev);
 
+	/* never leave a powered off domain to the hardware */
+	if (g->hw_mode && !dev_pm_genpd_set_hwmode(g->dev, false))
+		g->hw_mode = false;
 	g->on = false;
 	return pm_runtime_put_sync(g->dev);
 }
@@ -44,10 +49,38 @@ static int genpd_reg_is_enabled(struct regulator_dev *rdev)
 	return g->on;
 }
 
+/*
+ * msm-4.19 GDSC regulators: REGULATOR_MODE_FAST hands the GDSC to its HW
+ * trigger (the block's firmware power collapses it), NORMAL takes it back.
+ */
+static int genpd_reg_set_mode(struct regulator_dev *rdev, unsigned int mode)
+{
+	struct genpd_reg *g = rdev_get_drvdata(rdev);
+	bool hw = mode == REGULATOR_MODE_FAST;
+	int ret;
+
+	ret = dev_pm_genpd_set_hwmode(g->dev, hw);
+	if (ret) {
+		dev_err(g->dev, "%s HW mode: %d\n", hw ? "enter" : "leave", ret);
+		return ret;
+	}
+	g->hw_mode = hw;
+	return 0;
+}
+
+static unsigned int genpd_reg_get_mode(struct regulator_dev *rdev)
+{
+	struct genpd_reg *g = rdev_get_drvdata(rdev);
+
+	return g->hw_mode ? REGULATOR_MODE_FAST : REGULATOR_MODE_NORMAL;
+}
+
 static const struct regulator_ops genpd_reg_ops = {
 	.enable = genpd_reg_enable,
 	.disable = genpd_reg_disable,
 	.is_enabled = genpd_reg_is_enabled,
+	.set_mode = genpd_reg_set_mode,
+	.get_mode = genpd_reg_get_mode,
 };
 
 static int genpd_reg_probe(struct platform_device *pdev)
@@ -69,6 +102,10 @@ static int genpd_reg_probe(struct platform_device *pdev)
 	g->desc.type = REGULATOR_VOLTAGE;
 	g->desc.owner = THIS_MODULE;
 	g->desc.ops = &genpd_reg_ops;
+	/* the camera drivers switch the mode without any DT constraint */
+	init->constraints.valid_ops_mask |= REGULATOR_CHANGE_MODE;
+	init->constraints.valid_modes_mask |= REGULATOR_MODE_NORMAL |
+					      REGULATOR_MODE_FAST;
 
 	pm_runtime_enable(&pdev->dev);
 
