@@ -1407,6 +1407,18 @@ static int msm_vidc_setup_context_bank(struct context_bank_info *cb,
 	dma_set_max_seg_size(dev, UINT_MAX);
 	dma_set_seg_boundary(dev, ULONG_MAX);
 
+	/*
+	 * 6.12: the context bank gets the default DMA domain of the SMMU, not
+	 * an msm IOMMU mapping on virtual-addr-pool. Keep its IOVAs inside the
+	 * pool: the TZ content protection (__protect_cp_mem) hands everything
+	 * below the start of venus_ns to the secure side.
+	 */
+	if (!cb->is_secure && cb->addr_range.size) {
+		u64 end = (u64)cb->addr_range.start + cb->addr_range.size - 1;
+
+		dma_set_mask_and_coherent(dev, end);
+	}
+
 	dprintk(VIDC_DBG, "Attached %s and created mapping\n", dev_name(dev));
 	dprintk(VIDC_DBG,
 		"Context bank name:%s, buffer_type: %#x, is_secure: %d, address range start: %#x, size: %#x, dev: %pK, mapping: %pK",
