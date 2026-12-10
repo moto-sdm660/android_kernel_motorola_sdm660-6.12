@@ -20,6 +20,7 @@
 #include <linux/types.h>
 #include <linux/msm_ion.h>
 #include <uapi/media/msm_vidc.h>
+#include <media/msm_vidc_v4l2.h>
 
 #define HAL_BUFFER_MAX 0xd
 
