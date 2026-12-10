@@ -5,6 +5,9 @@
  */
 
 #include <linux/fb.h>
+#include <linux/io.h>
+#include <linux/of.h>
+#include <linux/of_address.h>
 
 #include <drm/drm_drv.h>
 #include <drm/drm_crtc_helper.h>
@@ -64,6 +67,64 @@ static const struct fb_ops msm_fb_ops = {
 	.fb_mmap = msm_fbdev_mmap,
 	.fb_destroy = msm_fbdev_fb_destroy,
 };
+
+/* the bootloader splash went into the fbdev buffer: show it */
+static bool msm_fbdev_splash;
+
+/*
+ * The bootloader leaves its splash on the screen, in the framebuffer the
+ * simple-framebuffer node of /chosen describes (kept there, even disabled,
+ * when simpledrm is not used). Copy it into the fbdev buffer, so that the
+ * first modeset shows it instead of a black screen until userspace draws.
+ */
+static bool msm_fbdev_copy_splash(struct drm_framebuffer *fb, void *dst)
+{
+	struct device_node *chosen, *np;
+	bool copied = false;
+
+	if (fb->format->format != DRM_FORMAT_XRGB8888 &&
+	    fb->format->format != DRM_FORMAT_ARGB8888)
+		return false;
+
+	chosen = of_find_node_by_path("/chosen");
+	if (!chosen)
+		return false;
+
+	for_each_child_of_node(chosen, np) {
+		u32 width, height, stride, y, w, h;
+		struct resource res;
+		const char *format;
+		void *src;
+
+		if (!of_device_is_compatible(np, "simple-framebuffer") ||
+		    of_address_to_resource(np, 0, &res) ||
+		    of_property_read_u32(np, "width", &width) ||
+		    of_property_read_u32(np, "height", &height) ||
+		    of_property_read_u32(np, "stride", &stride) ||
+		    of_property_read_string(np, "format", &format))
+			continue;
+		if ((strcmp(format, "a8r8g8b8") && strcmp(format, "x8r8g8b8")) ||
+		    (u64)width * 4 > stride ||
+		    (u64)stride * height > resource_size(&res))
+			continue;
+
+		src = memremap(res.start, (size_t)stride * height, MEMREMAP_WC);
+		if (!src)
+			continue;
+
+		w = min(width, fb->width);
+		h = min(height, fb->height);
+		for (y = 0; y < h; y++)
+			memcpy(dst + y * fb->pitches[0], src + y * stride, w * 4);
+		memunmap(src);
+
+		copied = true;
+		of_node_put(np);
+		break;
+	}
+	of_node_put(chosen);
+	return copied;
+}
 
 static int msm_fbdev_create(struct drm_fb_helper *helper,
 		struct drm_fb_helper_surface_size *sizes)
@@ -126,6 +187,7 @@ static int msm_fbdev_create(struct drm_fb_helper *helper,
 		goto fail;
 	}
 	fbi->screen_size = bo->size;
+	msm_fbdev_splash = msm_fbdev_copy_splash(fb, fbi->screen_buffer);
 	fbi->fix.smem_start = paddr;
 	fbi->fix.smem_len = bo->size;
 
@@ -206,6 +268,13 @@ static int msm_fbdev_client_hotplug(struct drm_client_dev *client)
 	ret = drm_fb_helper_initial_config(fb_helper);
 	if (ret)
 		goto err_drm_fb_helper_fini;
+
+	/*
+	 * Nothing sets a mode without fbcon on this framebuffer: set it now,
+	 * so that the splash stays until userspace takes the display.
+	 */
+	if (msm_fbdev_splash)
+		drm_fb_helper_restore_fbdev_mode_unlocked(fb_helper);
 
 	return 0;
 
