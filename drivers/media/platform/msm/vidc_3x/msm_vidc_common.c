@@ -235,14 +235,27 @@ int msm_comm_ctrl_init(struct msm_vidc_inst *inst,
 
 			if (drv_ctrls[idx].type == V4L2_CTRL_TYPE_MENU &&
 			    qmenu) {
-				ctrl = v4l2_ctrl_new_std_menu_items(
-					&inst->ctrl_handler,
-					ctrl_ops,
-					drv_ctrls[idx].id,
-					drv_ctrls[idx].maximum,
-					drv_ctrls[idx].menu_skip_mask,
-					drv_ctrls[idx].default_value,
-					qmenu);
+				/*
+				 * v4l2_ctrl_new_std_menu_items() refuses
+				 * controls that have a standard menu: a
+				 * custom config with the standard id and name
+				 * takes the longer msm-4.19 menu.
+				 */
+				struct v4l2_ctrl_config qcfg = {
+					.ops = ctrl_ops,
+					.id = drv_ctrls[idx].id,
+					.name = v4l2_ctrl_get_name(
+						drv_ctrls[idx].id),
+					.type = V4L2_CTRL_TYPE_MENU,
+					.max = drv_ctrls[idx].maximum,
+					.menu_skip_mask =
+						drv_ctrls[idx].menu_skip_mask,
+					.def = drv_ctrls[idx].default_value,
+					.qmenu = qmenu,
+				};
+
+				ctrl = v4l2_ctrl_new_custom(
+					&inst->ctrl_handler, &qcfg, NULL);
 			} else if (drv_ctrls[idx].type == V4L2_CTRL_TYPE_MENU) {
 				ctrl = v4l2_ctrl_new_std_menu(
 					&inst->ctrl_handler,
