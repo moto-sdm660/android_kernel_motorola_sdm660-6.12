@@ -1204,8 +1204,15 @@ int read_platform_resources_from_dt(
 	res->register_base = kres ? kres->start : -1;
 	res->register_size = kres ? (kres->end + 1 - kres->start) : -1;
 
-	kres = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
-	res->irq = kres ? kres->start : -1;
+	/*
+	 * 6.12: devices made from the DT have no IORESOURCE_IRQ resources
+	 * any more (since 5.18), only platform_get_irq() resolves them.
+	 */
+	rc = platform_get_irq(pdev, 0);
+	if (rc < 0)
+		return rc;
+	res->irq = rc;
+	rc = 0;
 
 	of_property_read_u32(pdev->dev.of_node,
 			"qcom,imem-size", &res->imem_size);
