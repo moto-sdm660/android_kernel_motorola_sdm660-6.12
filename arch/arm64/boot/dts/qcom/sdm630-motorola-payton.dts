@@ -1401,6 +1401,7 @@ soc {
 #include "sdm630-payton-audio.dtsi"
 
 #include "sdm630-payton-camera.dtsi"
+#include "sdm630-payton-vidc.dtsi"
 #include "sdm630-payton-cpufreq.dtsi"
 
 /*
