@@ -18,7 +18,6 @@
 #include <linux/kernel.h>
 #include <linux/bitops.h>
 #include <soc/qcom/subsystem_restart.h>
-#include <soc/qcom/boot_stats.h>
 #include <asm/div64.h>
 #include "msm_vidc_common.h"
 #include "vidc_hfi_api.h"
@@ -1790,7 +1789,6 @@ static void handle_sys_error(enum hal_command_response cmd, void *data)
 	struct hfi_device *hdev = NULL;
 	int rc = 0;
 
-	subsystem_crashed("venus");
 	if (!response) {
 		dprintk(VIDC_ERR,
 			"Failed to get valid response for sys error\n");
@@ -2310,7 +2308,6 @@ static void handle_fbd(enum hal_command_response cmd, void *data)
 				vb->planes[extra_idx].length);
 		}
 		if (first_enc_frame == 1) {
-			boot_stats_init();
 			pr_debug("KPI: First Encoded frame received\n");
 			first_enc_frame++;
 		}

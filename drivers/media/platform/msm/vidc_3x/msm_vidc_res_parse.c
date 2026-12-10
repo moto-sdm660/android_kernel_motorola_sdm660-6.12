@@ -12,7 +12,6 @@
  * GNU General Public License for more details.
  */
 
-#include <asm/dma-iommu.h>
 #include <linux/iommu.h>
 #include <linux/of.h>
 #include <linux/slab.h>

@@ -14,7 +14,6 @@
 
 #define VIDC_DBG_LABEL "venus_boot"
 
-#include <asm/dma-iommu.h>
 #include <asm/page.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
