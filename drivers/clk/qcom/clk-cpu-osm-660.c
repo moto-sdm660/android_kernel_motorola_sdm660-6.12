@@ -772,6 +772,8 @@ static unsigned long clk_osm_recalc_rate(struct clk_hw *hw,
 	int index = 0;
 
 	index = clk_osm_read_reg(cpuclk, DCVS_PERF_STATE_DESIRED_REG);
+	if (index < 0 || index >= OSM_TABLE_SIZE)
+		return 0;
 
 	pr_debug("%s: Index %d, freq %ld\n", __func__, index,
 				cpuclk->osm_table[index].frequency);
