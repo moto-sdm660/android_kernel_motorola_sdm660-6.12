@@ -77,7 +77,8 @@ static int osm_cpufreq_target_index(struct cpufreq_policy *policy,
 static struct cpufreq_driver osm_cpufreq_driver = {
 	.name		= "qcom-osm-cpufreq",
 	.flags		= CPUFREQ_NEED_INITIAL_FREQ_CHECK |
-			  CPUFREQ_HAVE_GOVERNOR_PER_POLICY,
+			  CPUFREQ_HAVE_GOVERNOR_PER_POLICY |
+			  CPUFREQ_IS_COOLING_DEV,
 	.init		= osm_cpufreq_init,
 	.exit		= osm_cpufreq_exit,
 	.verify		= cpufreq_generic_frequency_table_verify,
