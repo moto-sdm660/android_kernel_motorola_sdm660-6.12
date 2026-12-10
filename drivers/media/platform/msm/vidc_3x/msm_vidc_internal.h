@@ -375,7 +375,7 @@ struct buffer_info {
 	bool inactive;
 	bool mapped[VIDEO_MAX_PLANES];
 	int same_fd_ref[VIDEO_MAX_PLANES];
-	struct timeval timestamp;
+	struct __kernel_old_timeval timestamp;
 	struct crop_info crop_data;
 };
 
