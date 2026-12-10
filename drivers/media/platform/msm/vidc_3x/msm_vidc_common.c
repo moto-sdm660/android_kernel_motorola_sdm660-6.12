@@ -5477,3 +5477,20 @@ int msm_vidc_comm_s_parm(struct msm_vidc_inst *inst, struct v4l2_streamparm *a)
 exit:
 	return rc;
 }
+
+/*
+ * 6.12: vb2 clears V4L2_BUF_FLAG_IN_REQUEST (0x80) and REQUEST_FD (0x800000)
+ * from what DQBUF returns, the values msm-4.19 gave to END_OF_SUBFRAME and
+ * DROP_FRAME. The vendor HAL still reads them: put them back from the
+ * flags the driver set on the buffer.
+ */
+void msm_comm_restore_qcom_buf_flags(struct vb2_queue *q,
+		struct v4l2_buffer *b)
+{
+	struct vb2_buffer *vb = vb2_get_buffer(q, b->index);
+
+	if (vb)
+		b->flags |= to_vb2_v4l2_buffer(vb)->flags &
+			(V4L2_QCOM_BUF_DROP_FRAME |
+			 V4L2_QCOM_BUF_END_OF_SUBFRAME);
+}
