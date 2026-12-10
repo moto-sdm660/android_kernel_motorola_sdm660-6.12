@@ -14,6 +14,7 @@
 
 #include <asm/memory.h>
 #include <linux/delay.h>
+#include <linux/firmware.h>
 #include <linux/firmware/qcom/qcom_scm.h>
 #include <linux/hash.h>
 #include <linux/interrupt.h>
@@ -21,6 +22,7 @@
 #include <linux/iommu.h>
 #include <linux/iopoll.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/pm_qos.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
@@ -28,7 +30,7 @@
 #include <soc/qcom/scm.h>
 #include <soc/qcom/socinfo.h>
 #include <linux/soc/qcom/smem.h>
-#include <soc/qcom/subsystem_restart.h>
+#include <linux/soc/qcom/mdt_loader.h>
 #include "hfi_packetization.h"
 #include "msm_vidc_debug.h"
 #include "venus_hfi.h"
@@ -38,6 +40,9 @@
 #define REG_ADDR_OFFSET_BITMASK	0x000FFFFF
 #define QDSS_IOVA_START 0x80001000
 #define MIN_PAYLOAD_SIZE 3
+
+/* the peripheral id of venus for the TZ PAS (pil-tz-generic in msm-4.19) */
+#define VENUS_PAS_ID			9
 
 #ifndef SMEM_IMAGE_VERSION_TABLE
 #define SMEM_IMAGE_VERSION_TABLE	469
@@ -98,6 +103,79 @@ static struct hal_session *__get_session(struct venus_hfi_device *device,
 		u32 session_id);
 static int __iface_cmdq_write(struct venus_hfi_device *device,
 					void *pkt);
+/*
+ * 6.12: no PIL subsystem. Load venus.mdt into its reserved memory and have
+ * TZ authenticate and start it, as qcom_q6v5_pas and the mainline venus
+ * driver do; msm-4.19 did the same through pil-tz-generic.
+ */
+static int __venus_fw_boot(struct venus_hfi_device *device)
+{
+	struct device *dev = &device->res->pdev->dev;
+	const struct firmware *fw;
+	struct device_node *node;
+	struct resource r;
+	char name[64];
+	void *mem_va;
+	ssize_t fw_size;
+	int rc;
+
+	node = of_parse_phandle(dev->of_node, "memory-region", 0);
+	if (!node) {
+		dprintk(VIDC_ERR, "no memory-region for the firmware\n");
+		return -EINVAL;
+	}
+	rc = of_address_to_resource(node, 0, &r);
+	of_node_put(node);
+	if (rc)
+		return rc;
+
+	snprintf(name, sizeof(name), "%s.mdt", device->res->fw_name);
+	rc = request_firmware(&fw, name, dev);
+	if (rc) {
+		dprintk(VIDC_ERR, "request_firmware %s: %d\n", name, rc);
+		return rc;
+	}
+
+	fw_size = qcom_mdt_get_size(fw);
+	if (fw_size < 0 || fw_size > resource_size(&r)) {
+		rc = fw_size < 0 ? fw_size : -EINVAL;
+		goto release;
+	}
+
+	mem_va = memremap(r.start, resource_size(&r), MEMREMAP_WC);
+	if (!mem_va) {
+		rc = -ENOMEM;
+		goto release;
+	}
+
+	rc = qcom_mdt_load(dev, fw, name, VENUS_PAS_ID, mem_va, r.start,
+			resource_size(&r), NULL);
+	memunmap(mem_va);
+	if (rc) {
+		dprintk(VIDC_ERR, "qcom_mdt_load %s: %d\n", name, rc);
+		goto release;
+	}
+
+	rc = qcom_scm_pas_auth_and_reset(VENUS_PAS_ID);
+	if (rc)
+		dprintk(VIDC_ERR, "venus auth_and_reset: %d\n", rc);
+	else
+		dprintk(VIDC_INFO, "venus firmware %s booted (%zd bytes)\n",
+			name, fw_size);
+release:
+	release_firmware(fw);
+	return rc;
+}
+
+static void __venus_fw_shutdown(struct venus_hfi_device *device)
+{
+	int rc = qcom_scm_pas_shutdown(VENUS_PAS_ID);
+
+	if (rc)
+		dprintk(VIDC_ERR, "venus pas shutdown: %d\n", rc);
+	device->resources.fw.cookie = NULL;
+}
+
 static int __load_fw(struct venus_hfi_device *device);
 static void __unload_fw(struct venus_hfi_device *device);
 static int __tzbsp_set_video_state(enum tzbsp_video_state state);
@@ -4296,16 +4374,14 @@ static int __load_fw(struct venus_hfi_device *device)
 
 	if ((!device->res->use_non_secure_pil && !device->res->firmware_base)
 			|| device->res->use_non_secure_pil) {
-		if (!device->resources.fw.cookie)
-			device->resources.fw.cookie =
-				subsystem_get_with_fwname("venus",
-				device->res->fw_name);
-
-		if (IS_ERR_OR_NULL(device->resources.fw.cookie)) {
-			dprintk(VIDC_ERR, "Failed to download firmware\n");
-			device->resources.fw.cookie = NULL;
-			rc = -ENOMEM;
-			goto fail_load_fw;
+		if (!device->resources.fw.cookie) {
+			rc = __venus_fw_boot(device);
+			if (rc) {
+				dprintk(VIDC_ERR,
+					"Failed to download firmware\n");
+				goto fail_load_fw;
+			}
+			device->resources.fw.cookie = device;
 		}
 	}
 
@@ -4320,7 +4396,7 @@ static int __load_fw(struct venus_hfi_device *device)
 	return rc;
 fail_protect_mem:
 	if (device->resources.fw.cookie)
-		subsystem_put(device->resources.fw.cookie);
+		__venus_fw_shutdown(device);
 	device->resources.fw.cookie = NULL;
 fail_load_fw:
 	__venus_power_off(device, true);
@@ -4342,7 +4418,7 @@ static void __unload_fw(struct venus_hfi_device *device)
 		flush_workqueue(device->venus_pm_workq);
 
 	__vote_buses(device, NULL, 0);
-	subsystem_put(device->resources.fw.cookie);
+	__venus_fw_shutdown(device);
 	__interface_queues_release(device);
 	__venus_power_off(device, false);
 	device->resources.fw.cookie = NULL;
