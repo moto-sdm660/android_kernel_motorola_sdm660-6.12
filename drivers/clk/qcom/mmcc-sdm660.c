@@ -2575,7 +2575,12 @@ static struct gdsc venus_core0_gdsc = {
 	},
 	.parent = &venus_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
+	/*
+	 * msm-4.19 (qcom,support-hw-trigger): vidc_3x hands the core to the
+	 * firmware with REGULATOR_MODE_FAST once it is up, and takes it back
+	 * before powering it off; HW_CTRL would hand it over at every enable.
+	 */
+	.flags = HW_CTRL_TRIGGER,
 };
 
 static struct gdsc mdss_gdsc = {
