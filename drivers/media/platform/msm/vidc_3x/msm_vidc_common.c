@@ -150,6 +150,37 @@ static struct v4l2_ctrl **get_super_cluster(struct msm_vidc_inst *inst,
 	return cluster;
 }
 
+
+/*
+ * Standard menu controls whose msm-4.19 menu has more entries than the 6.12
+ * one: the vidc tables allow the QTI values (JOINED_WITH_I_FRAME, GOB), and
+ * the 6.12 control core would read a NULL menu name for them.
+ */
+static const char * const *msm_vidc_std_qmenu(u32 id)
+{
+	static const char * const header_mode[] = {
+		"Separate Buffer",
+		"Joined With 1st Frame",
+		"Joined with I Frame",
+		NULL,
+	};
+	static const char * const multi_slice[] = {
+		"Single",
+		"Max Macroblocks",
+		"Max Bytes",
+		"GOB",
+		NULL,
+	};
+
+	switch (id) {
+	case V4L2_CID_MPEG_VIDEO_HEADER_MODE:
+		return header_mode;
+	case V4L2_CID_MPEG_VIDEO_MULTI_SLICE_MODE:
+		return multi_slice;
+	}
+	return NULL;
+}
+
 int msm_comm_ctrl_init(struct msm_vidc_inst *inst,
 		struct msm_vidc_ctrl *drv_ctrls, u32 num_ctrls,
 		const struct v4l2_ctrl_ops *ctrl_ops)
@@ -199,7 +230,20 @@ int msm_comm_ctrl_init(struct msm_vidc_inst *inst,
 			ctrl = v4l2_ctrl_new_custom(&inst->ctrl_handler,
 					&ctrl_cfg, NULL);
 		} else {
-			if (drv_ctrls[idx].type == V4L2_CTRL_TYPE_MENU) {
+			const char * const *qmenu =
+				msm_vidc_std_qmenu(drv_ctrls[idx].id);
+
+			if (drv_ctrls[idx].type == V4L2_CTRL_TYPE_MENU &&
+			    qmenu) {
+				ctrl = v4l2_ctrl_new_std_menu_items(
+					&inst->ctrl_handler,
+					ctrl_ops,
+					drv_ctrls[idx].id,
+					drv_ctrls[idx].maximum,
+					drv_ctrls[idx].menu_skip_mask,
+					drv_ctrls[idx].default_value,
+					qmenu);
+			} else if (drv_ctrls[idx].type == V4L2_CTRL_TYPE_MENU) {
 				ctrl = v4l2_ctrl_new_std_menu(
 					&inst->ctrl_handler,
 					ctrl_ops,
