@@ -13,6 +13,7 @@
 #include <dsp/q6afe-v2.h>
 #include <dsp/audio_notifier.h>
 #include "msm-pcm-routing-v2.h"
+#include "msm-pcm-voice-v2.h"
 #include <asoc/sdm660-common.h>
 #include <asoc/sdm660-internal.h>
 #include <asoc/sdm660-external.h>
@@ -5392,6 +5393,17 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	 * its APR channel, whose probe retries this one.
 	 */
 	if (!apr_tal_audio_channel_up())
+		return -EPROBE_DEFER;
+
+	/*
+	 * The card takes the platform components registered when it binds
+	 * and does not wait for missing ones. msm-pcm-voice registers only
+	 * once the audio ION device is up, which also waits for the ADSP:
+	 * if the card won that race it had no voice controls ("CVD
+	 * Version"), and the audio HAL crashed in its ACDB init until the
+	 * next reboot. Wait for it, as msm8952 does.
+	 */
+	if (!msm_voice_get_probe_status())
 		return -EPROBE_DEFER;
 
 	pdata = devm_kzalloc(&pdev->dev,
