@@ -421,9 +421,13 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags,
 	if (flags & SMEM_CACHED)
 		ion_flags |= ION_FLAG_CACHED;
 
-	if ((flags & SMEM_SECURE) ||
-		(buffer_type == HAL_BUFFER_INTERNAL_PERSIST &&
-		 session_type == MSM_VIDC_ENCODER)) {
+	/*
+	 * 6.12: there is no secure ION heap (ion_compat only has the system
+	 * and CMA heaps) nor secure context banks, so the encoder persist
+	 * buffer, which msm-4.19 always took from the secure heap, is a
+	 * normal one in venus_ns like the rest of a non secure session.
+	 */
+	if (flags & SMEM_SECURE) {
 		int secure_flag =
 			get_secure_flag_for_buffer_type(
 				session_type, buffer_type);
