@@ -797,9 +797,9 @@ static const struct parent_map gcc_parent_map_1[] = {
 	{ LMH_LITE_CLK_SRC, 1 },
 };
 
-static const char * const gcc_parent_names_1[] = {
-	"xo",
-	"hmss_gpll0_clk_src",
+static const struct clk_parent_data gcc_parent_data_1[] = {
+	{ .fw_name = "xo_a" },		/* "xo" is not a clock name on 6.12 */
+	{ .name = "hmss_gpll0_clk_src" },
 };
 
 static struct freq_tbl ftbl_osm_clk_src[] = {
@@ -816,7 +816,7 @@ static struct clk_rcg2 osm_clk_src = {
 	.freq_tbl = ftbl_osm_clk_src,
 	.clkr.hw.init = &(struct clk_init_data){
 		.name = "osm_clk_src",
-		.parent_names = gcc_parent_names_1,
+		.parent_data = gcc_parent_data_1,
 		.num_parents = 2,
 		.ops = &clk_rcg2_ops,
 	},
