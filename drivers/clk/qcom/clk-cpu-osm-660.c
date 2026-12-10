@@ -48,6 +48,98 @@ static inline void scm_io_write(phys_addr_t addr, u32 val)
 		pr_err("OSM: secure write of %pa failed, rc=%d\n", &addr, rc);
 }
 
+/*
+ * The AVS interface of the two L2 SAWs, through which the CPRh controllers
+ * ask the PMIC for voltage. msm-4.19 (qcom,spm-v2) writes it before CPRh and
+ * the OSM start; 6.12 has no SPM driver. Without it the OSM cannot really
+ * change the CPU frequency, but written while the system boots it makes the
+ * boot hang now and then. So it is left to userspace, which writes 1 to
+ * /sys/module/clk_cpu_osm_660/parameters/l2_saw_avs once the system is up;
+ * clk_cpu_osm_660.l2_saw_avs=1 on the command line writes it at postcore,
+ * as msm-4.19 does. It cannot be turned off again.
+ */
+#define SAW_AVS_CTL	0x904
+#define SAW_AVS_LIMIT	0x908
+
+static const phys_addr_t l2_saw_base[] = { 0x17912000, 0x17812000 };
+static bool l2_saw_avs, l2_saw_avs_done;
+static DEFINE_MUTEX(l2_saw_avs_lock);
+
+/* the values of the msm-4.19 sdm630.dtsi, in its order */
+static int l2_saw_avs_enable(void)
+{
+	struct device_node *np;
+	int c;
+
+	np = of_find_compatible_node(NULL, NULL, "qcom,clk-cpu-osm-sdm630");
+	if (!np)
+		return -ENODEV;
+	of_node_put(np);
+
+	for (c = 0; c < ARRAY_SIZE(l2_saw_base); c++) {
+		void __iomem *base = ioremap(l2_saw_base[c], SZ_4K);
+
+		if (!base)
+			return -ENOMEM;
+		writel_relaxed(0x1010031, base + SAW_AVS_CTL);
+		writel_relaxed(0x4580458, base + SAW_AVS_LIMIT);
+		wmb();
+		iounmap(base);
+	}
+	pr_info("OSM: L2 SAW AVS enabled\n");
+	return 0;
+}
+
+static int l2_saw_avs_apply(void)
+{
+	int rc = 0;
+
+	mutex_lock(&l2_saw_avs_lock);
+	if (!l2_saw_avs_done) {
+		rc = l2_saw_avs_enable();
+		l2_saw_avs_done = !rc;
+	}
+	mutex_unlock(&l2_saw_avs_lock);
+	return rc;
+}
+
+static int l2_saw_avs_set(const char *val, const struct kernel_param *kp)
+{
+	bool enable;
+	int rc;
+
+	rc = kstrtobool(val, &enable);
+	if (rc)
+		return rc;
+	if (!enable)
+		return l2_saw_avs ? -EPERM : 0;
+
+	l2_saw_avs = true;
+	/* from the command line: too early to map anything, postcore does it */
+	if (system_state == SYSTEM_BOOTING)
+		return 0;
+
+	rc = l2_saw_avs_apply();
+	if (rc)
+		l2_saw_avs = false;
+	return rc;
+}
+
+static const struct kernel_param_ops l2_saw_avs_ops = {
+	.set = l2_saw_avs_set,
+	.get = param_get_bool,
+};
+module_param_cb(l2_saw_avs, &l2_saw_avs_ops, &l2_saw_avs, 0644);
+MODULE_PARM_DESC(l2_saw_avs, "Enable the AVS interface of the L2 SAWs (write 1 once)");
+
+static int __init l2_saw_avs_init(void)
+{
+	if (l2_saw_avs && l2_saw_avs_apply())
+		l2_saw_avs = false;
+	return 0;
+}
+postcore_initcall(l2_saw_avs_init);
+
 /* msm-4.19 names on the 6.12 kernel */
 #define get_online_cpus()	cpus_read_lock()
 #define put_online_cpus()	cpus_read_unlock()
