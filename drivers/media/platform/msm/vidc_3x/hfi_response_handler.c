@@ -18,6 +18,10 @@
 #include <linux/interrupt.h>
 #include <linux/hash.h>
 #include <linux/soc/qcom/smem.h>
+
+#ifndef SMEM_IMAGE_VERSION_TABLE
+#define SMEM_IMAGE_VERSION_TABLE	469
+#endif
 #include <soc/qcom/socinfo.h>
 #include "vidc_hfi_helper.h"
 #include "vidc_hfi_io.h"

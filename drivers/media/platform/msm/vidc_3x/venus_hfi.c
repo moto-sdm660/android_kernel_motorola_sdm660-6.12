@@ -41,6 +41,10 @@
 #define QDSS_IOVA_START 0x80001000
 #define MIN_PAYLOAD_SIZE 3
 
+#ifndef SMEM_IMAGE_VERSION_TABLE
+#define SMEM_IMAGE_VERSION_TABLE	469
+#endif
+
 static struct hal_device_data hal_ctxt;
 
 #define TZBSP_MEM_PROTECT_VIDEO_VAR 0x8

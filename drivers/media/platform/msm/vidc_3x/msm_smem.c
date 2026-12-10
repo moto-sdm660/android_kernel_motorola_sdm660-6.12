@@ -17,6 +17,10 @@
 #include <linux/dma-direction.h>
 #include <linux/iommu.h>
 #include <linux/msm_dma_iommu_mapping.h>
+
+#ifndef ION_CP_MM_HEAP_ID
+#define ION_CP_MM_HEAP_ID	8
+#endif
 #include <linux/msm_ion.h>
 #include <linux/ion_kernel.h>
 #include <linux/slab.h>
