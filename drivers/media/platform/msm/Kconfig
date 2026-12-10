@@ -22,3 +22,6 @@ config MSMB_CAMERA_DEBUG
 if MSMB_CAMERA
 source "drivers/media/platform/msm/camera_v2-legacy/Kconfig"
 endif
+
+# msm-4.19 video codec (vidc 3.x) for the OMX components of the QTI media HAL
+source "drivers/media/platform/msm/vidc_3x/Kconfig"
