@@ -327,6 +327,13 @@ static int gpucc_sdm660_probe(struct platform_device *pdev)
 		.vco_val = 0x2 << 20,
 		.vco_mask = 0x3 << 20,
 		.main_output_mask = 0x1,
+		/*
+		 * PLL_USER_CTL[11:8] is the main output's post-divider. Nothing
+		 * else sets it and the gfx3d rates assume the PLLs divide by 1
+		 * there: clear whatever the boot chain left.
+		 */
+		.post_div_mask = GENMASK(11, 8),
+		.post_div_val = 0,
 	};
 
 	regmap = qcom_cc_map(pdev, &gpucc_sdm660_desc);
