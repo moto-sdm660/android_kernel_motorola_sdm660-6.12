@@ -2131,16 +2131,39 @@ static void a5xx_irq_storm_worker(struct work_struct *work)
 	struct adreno_device *adreno_dev = container_of(work,
 			struct adreno_device, irq_storm_work);
 	struct kgsl_device *device = &adreno_dev->dev;
-	unsigned int status;
+	unsigned int status = 0;
+	int retry = 1024;
 
 	mutex_lock(&device->mutex);
 
-	/* Wait for the storm to clear up */
+	/*
+	 * The GPU may have slumbered since the storm was seen. Unclocked,
+	 * RBBM_INT_0_STATUS reads back all ones and the loop below would spin
+	 * forever with the device mutex held. Keep the GPU on while touching
+	 * it; if it can't come up, the mask is written again at its next start.
+	 */
+	if (adreno_active_count_get(adreno_dev)) {
+		adreno_dev->irq_mask |= BIT(A5XX_INT_CP_CACHE_FLUSH_TS);
+		clear_bit(ADRENO_DEVICE_CACHE_FLUSH_TS_SUSPENDED,
+			  &adreno_dev->priv);
+		mutex_unlock(&device->mutex);
+		return;
+	}
+
+	/* Wait for the storm to clear up, but not forever */
 	do {
 		kgsl_regwrite(device, A5XX_RBBM_INT_CLEAR_CMD,
 				BIT(A5XX_INT_CP_CACHE_FLUSH_TS));
 		kgsl_regread(device, A5XX_RBBM_INT_0_STATUS, &status);
-	} while (status & BIT(A5XX_INT_CP_CACHE_FLUSH_TS));
+		if (!(status & BIT(A5XX_INT_CP_CACHE_FLUSH_TS)))
+			break;
+		udelay(1);
+	} while (--retry);
+
+	if (status & BIT(A5XX_INT_CP_CACHE_FLUSH_TS))
+		dev_err(device->dev,
+			"A5XX_INT_CP_CACHE_FLUSH_TS stuck (status 0x%x)\n",
+			status);
 
 	/* Re-enable the interrupt bit in the mask */
 	adreno_dev->irq_mask |= BIT(A5XX_INT_CP_CACHE_FLUSH_TS);
@@ -2148,6 +2171,7 @@ static void a5xx_irq_storm_worker(struct work_struct *work)
 	clear_bit(ADRENO_DEVICE_CACHE_FLUSH_TS_SUSPENDED, &adreno_dev->priv);
 
 	dev_warn(device->dev, "Re-enabled A5XX_INT_CP_CACHE_FLUSH_TS\n");
+	adreno_active_count_put(adreno_dev);
 	mutex_unlock(&device->mutex);
 
 	/* Reschedule just to make sure everything retires */
