@@ -417,11 +417,68 @@
 };
 
 /* CPU0..3 (cpu@100..) are the performance cluster, CPU4..7 (cpu@0..) the power one */
-&CPU0 { clocks = <&clock_cpu PERFCL_CLK>; };
-&CPU1 { clocks = <&clock_cpu PERFCL_CLK>; };
-&CPU2 { clocks = <&clock_cpu PERFCL_CLK>; };
-&CPU3 { clocks = <&clock_cpu PERFCL_CLK>; };
-&CPU4 { clocks = <&clock_cpu PWRCL_CLK>; };
-&CPU5 { clocks = <&clock_cpu PWRCL_CLK>; };
-&CPU6 { clocks = <&clock_cpu PWRCL_CLK>; };
-&CPU7 { clocks = <&clock_cpu PWRCL_CLK>; };
+/*
+ * DDR bandwidth the CPUs ask for at each frequency (qcom-osm-cpufreq): the
+ * core-dev tables of the 4.19 memlat monitors (sdm630.dtsi), BIMC MHz * 4
+ * bytes as kB/s, the same units as the GPU OPPs. Pairs: up to this CPU kHz,
+ * this peak kB/s; the last entry covers everything above.
+ */
+#define PERF_DDR_BW	\
+	<1113600 800000>,	/*  200 MHz */ \
+	<1344000 2188000>,	/*  547 MHz */ \
+	<1670400 3072000>,	/*  768 MHz */ \
+	<1881600 4068000>,	/* 1017 MHz */ \
+	<2150400 5184000>,	/* 1296 MHz */ \
+	<2457600 5412000>	/* 1353 MHz */
+#define PWR_DDR_BW	\
+	<614400 800000>,	/*  200 MHz */ \
+	<1536000 3072000>,	/*  768 MHz */ \
+	<1843200 4068000>	/* 1017 MHz */
+
+&CPU0 {
+	clocks = <&clock_cpu PERFCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PERF_DDR_BW;
+};
+
+&CPU1 {
+	clocks = <&clock_cpu PERFCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PERF_DDR_BW;
+};
+
+&CPU2 {
+	clocks = <&clock_cpu PERFCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PERF_DDR_BW;
+};
+
+&CPU3 {
+	clocks = <&clock_cpu PERFCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PERF_DDR_BW;
+};
+
+&CPU4 {
+	clocks = <&clock_cpu PWRCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PWR_DDR_BW;
+};
+
+&CPU5 {
+	clocks = <&clock_cpu PWRCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PWR_DDR_BW;
+};
+
+&CPU6 {
+	clocks = <&clock_cpu PWRCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PWR_DDR_BW;
+};
+
+&CPU7 {
+	clocks = <&clock_cpu PWRCL_CLK>;
+	interconnects = <&gnoc MASTER_APSS_PROC &bimc SLAVE_EBI>;
+	qcom,ddr-bw = PWR_DDR_BW;
+};
