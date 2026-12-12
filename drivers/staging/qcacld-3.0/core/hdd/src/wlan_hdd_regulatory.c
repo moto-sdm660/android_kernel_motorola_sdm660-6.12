@@ -1399,7 +1399,7 @@ void hdd_send_wiphy_regd_sync_event(struct hdd_context *hdd_ctx)
 	struct reg_rule_info reg_rules_struct;
 	struct reg_rule_info *reg_rules;
 	QDF_STATUS  status;
-	uint8_t i;
+	uint8_t i, n;
 
 	if (!hdd_ctx) {
 		hdd_err("hdd_ctx is NULL");
@@ -1433,26 +1433,59 @@ void hdd_send_wiphy_regd_sync_event(struct hdd_context *hdd_ctx)
 	regd_rules = regd->reg_rules;
 	hdd_debug("Regulatory Domain %s", regd->alpha2);
 	hdd_debug("start freq\tend freq\t@ max_bw\tant_gain\tpwr\tflags");
-	for (i = 0; i < reg_rules->num_of_reg_rules; i++) {
-		regd_rules[i].freq_range.start_freq_khz =
+	for (i = 0, n = 0; i < reg_rules->num_of_reg_rules; i++) {
+		struct ieee80211_freq_range *range = &regd_rules[n].freq_range;
+		u32 width;
+
+		range->start_freq_khz =
 			reg_rules->reg_rules[i].start_freq * 1000;
-		regd_rules[i].freq_range.end_freq_khz =
-			reg_rules->reg_rules[i].end_freq * 1000;
-		regd_rules[i].freq_range.max_bandwidth_khz =
+		range->end_freq_khz = reg_rules->reg_rules[i].end_freq * 1000;
+		range->max_bandwidth_khz =
 			reg_rules->reg_rules[i].max_bw * 1000;
-		regd_rules[i].power_rule.max_antenna_gain =
+
+		/*
+		 * cfg80211 rejects the whole domain ("Invalid regulatory
+		 * domain detected") if one rule is empty or allows a channel
+		 * wider than the rule itself. Drop the empty ones and narrow
+		 * the others to their own width, so the rest of the domain
+		 * still reaches cfg80211.
+		 */
+		if (!range->start_freq_khz ||
+		    range->end_freq_khz <= range->start_freq_khz) {
+			hdd_info("%s: dropping empty reg rule %u-%u KHz",
+				 regd->alpha2, range->start_freq_khz,
+				 range->end_freq_khz);
+			continue;
+		}
+		width = range->end_freq_khz - range->start_freq_khz;
+		if (range->max_bandwidth_khz > width) {
+			hdd_info("%s: reg rule %u-%u KHz: max bw %u KHz narrowed to %u KHz",
+				 regd->alpha2, range->start_freq_khz,
+				 range->end_freq_khz, range->max_bandwidth_khz,
+				 width);
+			range->max_bandwidth_khz = width;
+		}
+
+		regd_rules[n].power_rule.max_antenna_gain =
 			reg_rules->reg_rules[i].ant_gain * 100;
-		regd_rules[i].power_rule.max_eirp =
+		regd_rules[n].power_rule.max_eirp =
 			reg_rules->reg_rules[i].reg_power * 100;
 		map_nl_reg_rule_flags(reg_rules->reg_rules[i].flags,
-				      &regd_rules[i].flags);
+				      &regd_rules[n].flags);
 		hdd_debug("%d KHz\t%d KHz\t@ %d KHz\t%d\t\t%d\t%d",
-			  regd_rules[i].freq_range.start_freq_khz,
-			  regd_rules[i].freq_range.end_freq_khz,
-			  regd_rules[i].freq_range.max_bandwidth_khz,
-			  regd_rules[i].power_rule.max_antenna_gain,
-			  regd_rules[i].power_rule.max_eirp,
-			  regd_rules[i].flags);
+			  regd_rules[n].freq_range.start_freq_khz,
+			  regd_rules[n].freq_range.end_freq_khz,
+			  regd_rules[n].freq_range.max_bandwidth_khz,
+			  regd_rules[n].power_rule.max_antenna_gain,
+			  regd_rules[n].power_rule.max_eirp,
+			  regd_rules[n].flags);
+		n++;
+	}
+	regd->n_reg_rules = n;
+	if (!n) {
+		hdd_err("%s: no usable reg rules", regd->alpha2);
+		qdf_mem_free(regd);
+		return;
 	}
 
 	regulatory_set_wiphy_regd(hdd_ctx->wiphy, regd);
