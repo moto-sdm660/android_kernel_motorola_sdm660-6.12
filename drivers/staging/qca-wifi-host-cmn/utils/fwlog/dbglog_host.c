@@ -1774,7 +1774,8 @@ send_diag_netlink_data(const uint8_t *buffer, uint32_t len, uint32_t cmd)
 		slot->length = cpu_to_le32(len);
 		/* Version mapped to get_version here */
 		slot->dropped = get_version;
-		memcpy(slot->payload, buffer, len);
+		unsafe_memcpy(slot->payload, buffer, len,
+			      /* the skb was sized for the payload */);
 
 		/*
 		 * Need to pad each record to fixed length
@@ -1840,7 +1841,8 @@ dbglog_process_netlink_data(wmi_unified_t wmi_handle, const uint8_t *buffer,
 		slot->timestamp = cpu_to_le32(jiffies);
 		slot->length = cpu_to_le32(len);
 		slot->dropped = cpu_to_le32(dropped);
-		memcpy(slot->payload, buffer, len);
+		unsafe_memcpy(slot->payload, buffer, len,
+			      /* the skb was sized for the payload */);
 
 		/*
 		 * Need to pad each record to fixed length
