@@ -168,7 +168,13 @@ static int payton_tianma_prepare(struct drm_panel *panel)
 	return 0;
 }
 
-static int payton_tianma_unprepare(struct drm_panel *panel)
+/*
+ * The panel runs in video mode, where the DSI host sends commands in the
+ * blanking of the video stream. By the time .unprepare runs the MDP has
+ * already stopped the stream, so the commands never go out: switch the
+ * panel off from .disable, while the stream still runs.
+ */
+static int payton_tianma_disable(struct drm_panel *panel)
 {
 	struct payton_tianma *ctx = to_payton_tianma(panel);
 	struct device *dev = &ctx->dsi->dev;
@@ -180,6 +186,16 @@ static int payton_tianma_unprepare(struct drm_panel *panel)
 	ret = payton_tianma_off(ctx);
 	if (ret < 0)
 		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
+
+	return 0;
+}
+
+static int payton_tianma_unprepare(struct drm_panel *panel)
+{
+	struct payton_tianma *ctx = to_payton_tianma(panel);
+
+	if (!ctx->prepared)
+		return 0;
 
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 	usleep_range(15000, 16000);
@@ -224,6 +240,7 @@ static int payton_tianma_get_modes(struct drm_panel *panel,
 
 static const struct drm_panel_funcs payton_tianma_panel_funcs = {
 	.prepare = payton_tianma_prepare,
+	.disable = payton_tianma_disable,
 	.unprepare = payton_tianma_unprepare,
 	.get_modes = payton_tianma_get_modes,
 };
