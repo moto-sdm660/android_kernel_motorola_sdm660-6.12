@@ -8678,8 +8678,15 @@ void hdd_set_netdev_flags(struct hdd_adapter *adapter)
 	 * during that time, then as part of SSR init, do not enable
 	 * the LRO again. Keep the LRO state same as before SSR.
 	 */
-	if (enable_lro && !(qdf_atomic_read(&hdd_ctx->vendor_disable_lro_flag)))
+	if (enable_lro && !(qdf_atomic_read(&hdd_ctx->vendor_disable_lro_flag))) {
+		/*
+		 * Advertise LRO as switchable too, so that dev_disable_lro()
+		 * can turn it off when the stack starts forwarding.
+		 */
+		adapter->dev->hw_features |= NETIF_F_LRO;
+		adapter->dev->wanted_features |= NETIF_F_LRO;
 		adapter->dev->features |= NETIF_F_LRO;
+	}
 
 	if (enable_csum)
 		adapter->dev->features |=
