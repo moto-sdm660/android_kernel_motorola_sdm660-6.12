@@ -1353,9 +1353,21 @@ static int kgsl_pwtctrl_enable_gx_gdsc(struct kgsl_device *device)
 	int ret;
 
 	if (device->pwrctrl.gx_pd) {
+		int i;
+
+		/* the rails first: GX runs from VDD_CX through the GFX LDO */
+		for (i = 0; i < ARRAY_SIZE(device->pwrctrl.rail_pd); i++)
+			if (device->pwrctrl.rail_pd[i] &&
+			    pm_runtime_resume_and_get(device->pwrctrl.rail_pd[i]))
+				dev_err(device->dev, "Failed to raise rail %d\n", i);
+
 		ret = pm_runtime_resume_and_get(device->pwrctrl.gx_pd);
-		if (ret)
+		if (ret) {
 			dev_err(device->dev, "Failed to enable GX: %d\n", ret);
+			for (i = 0; i < ARRAY_SIZE(device->pwrctrl.rail_pd); i++)
+				if (device->pwrctrl.rail_pd[i])
+					pm_runtime_put_sync(device->pwrctrl.rail_pd[i]);
+		}
 		return ret;
 	}
 
@@ -1392,7 +1404,12 @@ static void kgsl_pwrctrl_disable_gx_gdsc(struct kgsl_device *device)
 	struct regulator *regulator = device->pwrctrl.gx_gdsc;
 
 	if (device->pwrctrl.gx_pd) {
+		int i;
+
 		pm_runtime_put_sync(device->pwrctrl.gx_pd);
+		for (i = 0; i < ARRAY_SIZE(device->pwrctrl.rail_pd); i++)
+			if (device->pwrctrl.rail_pd[i])
+				pm_runtime_put_sync(device->pwrctrl.rail_pd[i]);
 		return;
 	}
 
@@ -1453,8 +1470,11 @@ int kgsl_pwrctrl_probe_regulators(struct kgsl_device *device,
 		/*
 		 * On SDM630/660 GX is fed from VDD_CX (through the GFX LDO) and the
 		 * GPU memories from VDD_MX. Downstream raises them with CPR and RPM
-		 * votes; with plain rpmpd domains, hold them at the top level while
-		 * KGSL is around.
+		 * votes; with plain rpmpd domains, ask for the top level while GX
+		 * is powered. The level is set here on the suspended virtual
+		 * devices, so genpd applies it on each runtime resume and drops it
+		 * on each suspend: the vote comes and goes with the GPU, and is
+		 * not left in the RPM's sleep set while the GPU slumbers.
 		 */
 		{
 			static const char * const rails[] = { "vddcx", "vddmx" };
@@ -1473,8 +1493,7 @@ int kgsl_pwrctrl_probe_regulators(struct kgsl_device *device,
 					continue;
 				}
 				dev_pm_genpd_set_performance_state(rail, 384 /* TURBO */);
-				pm_runtime_get_sync(rail);
-				dev_info(&pdev->dev, "%s held at TURBO\n", rails[i]);
+				pwr->rail_pd[i] = rail;
 			}
 		}
 		return 0;

@@ -119,6 +119,8 @@ struct kgsl_pwrctrl {
 	struct device *cx_pd;
 	/** @gx_pd: GX power domain, when the GDSCs are genpds (mainline gpucc) */
 	struct device *gx_pd;
+	/** @rail_pd: VDD_CX and VDD_MX rpmpd votes, held while GX is on */
+	struct device *rail_pd[2];
 	/** @gx_gdsc: Pointer to the GX domain parent supply */
 	struct regulator *gx_gdsc_parent;
 	/** @gx_gdsc_parent_min_corner: Minimum supply voltage for GX parent */
