@@ -10,6 +10,7 @@
 
 #include <linux/bits.h>
 #include <linux/devm-helpers.h>
+#include <linux/extcon-provider.h>
 #include <linux/iio/consumer.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
@@ -406,6 +407,14 @@ struct smb_chip {
 	struct iio_channel *usb_in_v_chan;
 
 	struct power_supply *chg_psy;
+	struct extcon_dev *edev;
+};
+
+/* EXTCON_USB_HOST is never set: dwc3-qcom asks for both cables */
+static const unsigned int smb_extcon_cable[] = {
+	EXTCON_USB,
+	EXTCON_USB_HOST,
+	EXTCON_NONE,
 };
 
 static enum power_supply_property smb_properties[] = {
@@ -859,10 +868,29 @@ static void smb_update_usb_wakeup(struct smb_chip *chip)
 	}
 }
 
+/*
+ * Tell the USB controller about VBUS, so it sees the cable come and go
+ * instead of a session forced on forever. The plugin status follows VBUS
+ * itself, not whether USBIN is in use: a suspended input (charge limit)
+ * must not drop the data connection.
+ */
+static void smb_update_extcon(struct smb_chip *chip)
+{
+	unsigned int stat;
+
+	if (!chip->edev ||
+	    regmap_read(chip->regmap, chip->base + INT_RT_STS, &stat))
+		return;
+
+	extcon_set_state_sync(chip->edev, EXTCON_USB,
+			      !!(stat & USBIN_PLUGIN_RT_STS_BIT));
+}
+
 static irqreturn_t smb_handle_usb_plugin(int irq, void *data)
 {
 	struct smb_chip *chip = data;
 
+	smb_update_extcon(chip);
 	smb_update_usb_wakeup(chip);
 	power_supply_changed(chip->chg_psy);
 
@@ -1167,6 +1195,18 @@ static int smb_probe(struct platform_device *pdev)
 	if (rc)
 		return dev_err_probe(chip->dev, rc,
 				     "Failed to init status change work\n");
+
+	chip->edev = devm_extcon_dev_allocate(chip->dev, smb_extcon_cable);
+	if (IS_ERR(chip->edev))
+		return dev_err_probe(chip->dev, PTR_ERR(chip->edev),
+				     "Failed to allocate extcon device\n");
+
+	rc = devm_extcon_dev_register(chip->dev, chip->edev);
+	if (rc < 0)
+		return dev_err_probe(chip->dev, rc,
+				     "Failed to register extcon device\n");
+
+	smb_update_extcon(chip);
 
 	/* 6.1 has no power_supply_battery_info_has_prop(): unset is -EINVAL */
 	if (chip->batt_info->constant_charge_voltage_max_uv != -EINVAL) {
