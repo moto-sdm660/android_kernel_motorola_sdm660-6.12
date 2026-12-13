@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/suspend.h>
 #include <linux/watchdog.h>
 
 enum wdt_reg {
@@ -49,6 +50,7 @@ struct qcom_wdt {
 	unsigned long		rate;
 	void __iomem		*base;
 	const u32		*layout;
+	struct notifier_block	pm_nb;
 };
 
 static void __iomem *wdt_addr(struct qcom_wdt *wdt, enum wdt_reg reg)
@@ -89,6 +91,8 @@ static int qcom_wdt_stop(struct watchdog_device *wdd)
 	struct qcom_wdt *wdt = to_qcom_wdt(wdd);
 
 	writel(0, wdt_addr(wdt, WDT_EN));
+	/* Make sure the disable reached the block before going to sleep */
+	readl(wdt_addr(wdt, WDT_EN));
 	return 0;
 }
 
@@ -186,6 +190,70 @@ static const struct qcom_wdt_match_data match_data_kpss = {
 	.pretimeout = true,
 	.max_tick_count = 0xFFFFFU,
 };
+
+/*
+ * Running for userspace (watchdogd) or because the bootloader left it on:
+ * either way nobody pets it once the tasks are frozen.
+ */
+static bool qcom_wdt_running(struct qcom_wdt *wdt)
+{
+	return watchdog_active(&wdt->wdd) ||
+	       test_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
+}
+
+static int __maybe_unused qcom_wdt_suspend(struct device *dev)
+{
+	struct qcom_wdt *wdt = dev_get_drvdata(dev);
+
+	if (qcom_wdt_running(wdt))
+		qcom_wdt_stop(&wdt->wdd);
+
+	return 0;
+}
+
+static int __maybe_unused qcom_wdt_resume(struct device *dev)
+{
+	struct qcom_wdt *wdt = dev_get_drvdata(dev);
+
+	if (qcom_wdt_running(wdt))
+		qcom_wdt_start(&wdt->wdd);
+
+	return 0;
+}
+
+/*
+ * watchdogd is frozen with the rest of userspace at the start of a system
+ * suspend, but the late suspend callback only stops the watchdog after every
+ * device has suspended. A slow or stuck device suspend in between lets the
+ * watchdog bite (or bark into a panic). Stop it before the freeze and start
+ * it again once the tasks are back; the late callbacks still cover the rest.
+ */
+static int qcom_wdt_pm_notify(struct notifier_block *nb, unsigned long action,
+			      void *data)
+{
+	struct qcom_wdt *wdt = container_of(nb, struct qcom_wdt, pm_nb);
+
+	if (!qcom_wdt_running(wdt))
+		return NOTIFY_DONE;
+
+	switch (action) {
+	case PM_SUSPEND_PREPARE:
+		qcom_wdt_stop(&wdt->wdd);
+		break;
+	case PM_POST_SUSPEND:
+		qcom_wdt_start(&wdt->wdd);
+		break;
+	}
+
+	return NOTIFY_DONE;
+}
+
+static void qcom_wdt_pm_unregister(void *data)
+{
+	struct qcom_wdt *wdt = data;
+
+	unregister_pm_notifier(&wdt->pm_nb);
+}
 
 static int qcom_wdt_probe(struct platform_device *pdev)
 {
@@ -294,27 +362,13 @@ static int qcom_wdt_probe(struct platform_device *pdev)
 		return ret;
 
 	platform_set_drvdata(pdev, wdt);
-	return 0;
-}
 
-static int __maybe_unused qcom_wdt_suspend(struct device *dev)
-{
-	struct qcom_wdt *wdt = dev_get_drvdata(dev);
+	wdt->pm_nb.notifier_call = qcom_wdt_pm_notify;
+	ret = register_pm_notifier(&wdt->pm_nb);
+	if (ret)
+		return ret;
 
-	if (watchdog_active(&wdt->wdd))
-		qcom_wdt_stop(&wdt->wdd);
-
-	return 0;
-}
-
-static int __maybe_unused qcom_wdt_resume(struct device *dev)
-{
-	struct qcom_wdt *wdt = dev_get_drvdata(dev);
-
-	if (watchdog_active(&wdt->wdd))
-		qcom_wdt_start(&wdt->wdd);
-
-	return 0;
+	return devm_add_action_or_reset(dev, qcom_wdt_pm_unregister, wdt);
 }
 
 static const struct dev_pm_ops qcom_wdt_pm_ops = {
