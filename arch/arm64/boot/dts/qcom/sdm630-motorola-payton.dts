@@ -875,6 +875,9 @@
 			<&gnoc 0 &cnoc 34>;
 	interconnect-names = "usb-ddr", "apps-usb";
 
+	/* VBUS from the charger: the controller sees the cable come and go */
+	extcon = <&pm660_charger>;
+
 	/*
 	 * Same controller, named dwc3@a800000 like on the stock kernel: the
 	 * vendor USB gadget HAL and the bootloader's androidboot.usbcontroller
