@@ -482,14 +482,13 @@
 
 		vreg_l2b_2p95: l2 {
 			/*
-			 * This regulator supports 1.648 - 3.104V on this board
-			 * but we set a max voltage of anything less than 2.7V
-			 * to satisfy a condition in sdhci.c that will disable
-			 * 3.3V SDHCI signaling, which happens to be not really
-			 * supported on the Xperia Nile/Ganges platform.
+			 * microSD I/O: 2.95V for 3.3V signaling, 1.8V after the
+			 * UHS switch, as vdd-io-voltage-level in the 4.19 kernel.
+			 * Capped below 2.7V a card is brought up at 1.8V I/O from
+			 * the start and never answers.
 			 */
-			regulator-min-microvolt = <1648000>;
-			regulator-max-microvolt = <2696000>;
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <2950000>;
 			regulator-enable-ramp-delay = <250>;
 			regulator-ramp-delay = <0>;
 			regulator-allow-set-load;
