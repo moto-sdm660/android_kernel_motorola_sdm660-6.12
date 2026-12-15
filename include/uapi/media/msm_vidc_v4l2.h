@@ -19,20 +19,7 @@
 #define V4L2_MPEG_VIDEO_MULTI_SICE_MODE_MAX_BYTES	V4L2_MPEG_VIDEO_MULTI_SLICE_MODE_MAX_BYTES
 
 /* from msm-4.19 include/uapi/linux/v4l2-controls.h */
-/* added to enum v4l2_mpeg_video_bitrate_mode */
-#define V4L2_MPEG_VIDEO_BITRATE_MODE_MBR	(2)
-/* added to enum v4l2_mpeg_video_bitrate_mode */
-#define V4L2_MPEG_VIDEO_BITRATE_MODE_CBR_VFR	(3)
-/* added to enum v4l2_mpeg_video_bitrate_mode */
-#define V4L2_MPEG_VIDEO_BITRATE_MODE_MBR_VFR	(4)
-/* added to enum v4l2_mpeg_video_header_mode */
-#define V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_I_FRAME	(2)
-/* added to enum v4l2_mpeg_video_multi_slice_mode */
-#define V4L2_MPEG_VIDEO_MULTI_SLICE_GOB	(3)
-/* added to enum v4l2_mpeg_video_h264_level */
-#define V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN	(20)
-/* added to enum v4l2_mpeg_video_hevc_level */
-#define V4L2_MPEG_VIDEO_HEVC_LEVEL_UNKNOWN	(13)
+/* the QTI members of the upstream enums are in v4l2-controls.h */
 #define V4L2_CID_MPEG_MSM_VIDC_BASE		(V4L2_CTRL_CLASS_MPEG | 0x2000)
 #define V4L2_MPEG_MSM_VIDC_DISABLE 0
 #define V4L2_MPEG_MSM_VIDC_ENABLE 1

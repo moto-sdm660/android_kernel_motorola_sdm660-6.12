@@ -2808,4 +2808,12 @@ struct v4l2_remove_buffers {
 #define V4L2_CAP_ASYNCIO 0x02000000
 #endif
 
+/*
+ * The vendor userspace of msm-4.19 finds the QTI definitions (the SDE and
+ * UBWC pixel formats, the vidc controls and events) here.
+ */
+#ifndef __KERNEL__
+#include <media/msm_vidc_v4l2.h>
+#endif
+
 #endif /* _UAPI__LINUX_VIDEODEV2_H */
