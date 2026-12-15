@@ -398,6 +398,16 @@ struct drm_msm_submitqueue_query {
 #define DRM_IOCTL_MSM_SUBMITQUEUE_CLOSE  DRM_IOW (DRM_COMMAND_BASE + DRM_MSM_SUBMITQUEUE_CLOSE, __u32)
 #define DRM_IOCTL_MSM_SUBMITQUEUE_QUERY  DRM_IOW (DRM_COMMAND_BASE + DRM_MSM_SUBMITQUEUE_QUERY, struct drm_msm_submitqueue_query)
 
+/*
+ * The msm-4.19 SDE ioctl the SDM660 vendor display code is built with; no
+ * driver here implements it.
+ */
+#ifndef __KERNEL__
+#define DRM_MSM_RMFB2                  0x43
+#define DRM_IOCTL_MSM_RMFB2 DRM_IOW((DRM_COMMAND_BASE + \
+			DRM_MSM_RMFB2), unsigned int)
+#endif
+
 #if defined(__cplusplus)
 }
 #endif

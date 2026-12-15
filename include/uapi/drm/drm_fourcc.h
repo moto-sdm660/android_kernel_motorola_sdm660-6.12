@@ -806,6 +806,17 @@ extern "C" {
  */
 #define DRM_FORMAT_MOD_QCOM_TILED2	fourcc_mod_code(QCOM, 2)
 
+/*
+ * The QTI modifiers of msm-4.19, for the SDM660 vendor display and gralloc
+ * code built against these headers. DX shares its value with TILED2: they
+ * mean something only to the msm-4.19 SDE driver, which this kernel lacks.
+ */
+#ifndef __KERNEL__
+#define DRM_FORMAT_MOD_QCOM_DX		fourcc_mod_code(QCOM, 0x2)
+#define DRM_FORMAT_MOD_QCOM_TIGHT	fourcc_mod_code(QCOM, 0x4)
+#define DRM_FORMAT_MOD_QCOM_TILE	fourcc_mod_code(QCOM, 0x8)
+#endif
+
 
 /* Vivante framebuffer modifiers */
 
