@@ -17,6 +17,13 @@
 #ifndef _UAPI__ASM_SIGCONTEXT_H
 #define _UAPI__ASM_SIGCONTEXT_H
 
+/*
+ * 32-bit userspace can reach this header through kernel headers installed
+ * for arm64 (the generated kernel headers of an Android build): it has no
+ * __uint128_t and takes its sigcontext from asm-arm, so leave it empty there.
+ */
+#if defined(__KERNEL__) || !defined(__arm__)
+
 #ifndef __ASSEMBLY__
 
 #include <linux/types.h>
@@ -345,5 +352,7 @@ struct zt_context {
 
 #define ZT_SIG_CONTEXT_SIZE(n) \
 	(sizeof(struct zt_context) + ZT_SIG_REGS_SIZE(n))
+
+#endif /* __KERNEL__ || !__arm__ */
 
 #endif /* _UAPI__ASM_SIGCONTEXT_H */
