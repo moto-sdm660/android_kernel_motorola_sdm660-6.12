@@ -78,6 +78,18 @@ arch/nios2/include/uapi/asm/swab.h:CONFIG_NIOS2_CI_SWAB_NO
 arch/nios2/include/uapi/asm/swab.h:CONFIG_NIOS2_CI_SWAB_SUPPORT
 arch/x86/include/uapi/asm/auxvec.h:CONFIG_IA32_EMULATION
 arch/x86/include/uapi/asm/auxvec.h:CONFIG_X86_64
+techpack/audio/include/uapi/linux/msm_audio_amrnb.h:CONFIG_V2
+techpack/audio/include/uapi/linux/msm_audio_amrwbplus.h:CONFIG_V2
+techpack/audio/include/uapi/linux/msm_audio_wma.h:CONFIG_V2
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_CACHE
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_GET
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_PARAM_LEN
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_PARAM_MAX_LEN
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_PARAM_MAX_SZ
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_PARAM_SZ
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_PER_BAND_PARAM_LEN
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_PER_BAND_PARAM_SZ
+techpack/audio/include/uapi/sound/audio_effects.h:CONFIG_SET
 "
 
 for c in $configs
