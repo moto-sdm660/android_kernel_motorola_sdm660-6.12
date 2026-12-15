@@ -6,6 +6,7 @@
 #define __MSM_VIDC_H__
 
 #include <linux/types.h>
+#include <media/msm_vidc_v4l2.h>
 
 #define MSM_VIDC_HAL_INTERLACE_COLOR_FORMAT_NV12	0x2
 #define MSM_VIDC_HAL_INTERLACE_COLOR_FORMAT_NV12_UBWC	0x8002
