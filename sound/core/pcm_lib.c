@@ -2798,6 +2798,50 @@ static void pcm_usr_ctl_private_free(struct snd_kcontrol *kcontrol)
 	kfree(info);
 }
 
+static bool pcm_pp_ctl_matches(struct snd_kcontrol *kctl,
+			       struct snd_pcm_str *pstr)
+{
+	if (kctl->private_free == pcm_usr_ctl_private_free) {
+		struct snd_pcm_usr *info = snd_kcontrol_chip(kctl);
+
+		return info->pcm == pstr->pcm && info->stream == pstr->stream;
+	}
+	if (kctl->private_free == pcm_volume_ctl_private_free) {
+		struct snd_pcm_volume *info = snd_kcontrol_chip(kctl);
+
+		return info->pcm == pstr->pcm && info->stream == pstr->stream;
+	}
+	return false;
+}
+
+/*
+ * A stream can own more than one user control (msm-lsm-client adds two on
+ * the capture stream), but pstr->usr_kctl only remembers the last one. Remove
+ * every volume and user control of the stream before the PCM is freed, so no
+ * leftover private_free writes into the freed PCM when the card goes away.
+ */
+void snd_pcm_remove_pp_ctls(struct snd_pcm_str *pstr)
+{
+	struct snd_card *card = pstr->pcm->card;
+	struct snd_kcontrol *kctl, *victim;
+
+	do {
+		victim = NULL;
+		scoped_guard(rwsem_read, &card->controls_rwsem) {
+			list_for_each_entry(kctl, &card->controls, list) {
+				if (pcm_pp_ctl_matches(kctl, pstr)) {
+					victim = kctl;
+					break;
+				}
+			}
+		}
+		if (victim)
+			snd_ctl_remove(card, victim);
+	} while (victim);
+	pstr->vol_kctl = NULL;
+	pstr->usr_kctl = NULL;
+}
+
 /**
  * snd_pcm_add_usr_ctls - create user control elements
  * @pcm: the assigned PCM instance
