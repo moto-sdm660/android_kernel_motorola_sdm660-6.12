@@ -68,12 +68,14 @@ void snd_seq_timer_delete(struct snd_seq_timer **tmr)
 		return;
 	}
 
-	spin_lock_irq(&t->lock);
-	ti = t->timeri;
-	t->timeri = NULL;
-	spin_unlock_irq(&t->lock);
-	if (ti)
+	scoped_guard(spinlock_irq, &t->lock) {
+		ti = t->timeri;
+		t->timeri = NULL;
+	}
+	if (ti) {
 		snd_timer_close(ti);
+		snd_timer_instance_free(ti);
+	}
 
 	*tmr = NULL;
 	t->running = 0;
@@ -360,11 +362,10 @@ static int initialize_timer(struct snd_seq_timer *tmr)
 	tmr->ticks = 1;
 	if (!(t->hw.flags & SNDRV_TIMER_HW_SLAVE)) {
 		unsigned long r = snd_timer_resolution(tmr->timeri);
-		if (r) {
-			tmr->ticks = (unsigned int)(1000000000uL / (r * freq));
-			if (! tmr->ticks)
-				tmr->ticks = 1;
-		}
+		unsigned long den;
+
+		if (r && !check_mul_overflow(r, freq, &den))
+			tmr->ticks = max(1U, (unsigned int)(1000000000uL / den));
 	}
 	tmr->initialized = 1;
 	return 0;
