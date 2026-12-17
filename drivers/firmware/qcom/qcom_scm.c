@@ -946,6 +946,41 @@ int qcom_scm_io_writel(phys_addr_t addr, unsigned int val)
 EXPORT_SYMBOL_GPL(qcom_scm_io_writel);
 
 /**
+ * qcom_scm_deassert_ps_hold_available() - Check if TrustZone can drop PS_HOLD
+ */
+bool qcom_scm_deassert_ps_hold_available(void)
+{
+	return __scm && __qcom_scm_is_call_available(__scm->dev, QCOM_SCM_SVC_PWR,
+						     QCOM_SCM_PWR_DEASSERT_PS_HOLD);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_deassert_ps_hold_available);
+
+/**
+ * qcom_scm_deassert_ps_hold() - Have TrustZone drop PS_HOLD
+ *
+ * The msm-4.x kernels restart through this call. Unlike PSCI SYSTEM_RESET,
+ * which sets the PMIC up for a hard reset first on some firmware, it keeps
+ * the PS_HOLD reset type Linux chose, so a warm reset keeps the DDR. Only
+ * returns on failure.
+ */
+int qcom_scm_deassert_ps_hold(void)
+{
+	struct qcom_scm_desc desc = {
+		.svc = QCOM_SCM_SVC_PWR,
+		.cmd = QCOM_SCM_PWR_DEASSERT_PS_HOLD,
+		.arginfo = QCOM_SCM_ARGS(1),
+		.args[0] = 0,
+		.owner = ARM_SMCCC_OWNER_SIP,
+	};
+
+	if (!__scm)
+		return -ENODEV;
+
+	return qcom_scm_call_atomic(__scm->dev, &desc, NULL);
+}
+EXPORT_SYMBOL_GPL(qcom_scm_deassert_ps_hold);
+
+/**
  * qcom_scm_restore_sec_cfg_available() - Check if secure environment
  * supports restore security config interface.
  *
