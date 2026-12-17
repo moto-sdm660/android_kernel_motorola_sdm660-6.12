@@ -503,12 +503,12 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 		dwc3_qcom_select_utmi_clk(qcom);
 
 	/*
-	 * The VBUS override set at probe lives there too. With no extcon to
-	 * set it again on the next plug-in, the controller never sees a
-	 * session after the first system suspend and stays disconnected.
-	 * With an extcon, its notifier owns the override.
+	 * The VBUS override lives there too. Without an extcon it is forced
+	 * on at probe and nothing would set it again, so the controller never
+	 * sees a session after the first system suspend. With one, the mode
+	 * follows the last VBUS event: put the override back the same way.
 	 */
-	if (!qcom->edev && qcom->mode != USB_DR_MODE_HOST)
+	if (qcom->mode != USB_DR_MODE_HOST)
 		dwc3_qcom_vbus_override_enable(qcom, true);
 
 	qcom->is_suspended = false;
