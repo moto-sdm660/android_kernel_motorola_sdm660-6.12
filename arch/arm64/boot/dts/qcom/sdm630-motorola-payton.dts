@@ -319,9 +319,30 @@
 			no-map;
 		};
 
+		/*
+		 * TrustZone writes its log and the CPU contexts here on a
+		 * watchdog bite, right below ramoops: keep Linux out, as
+		 * the 4.4 and 4.19 kernels do.
+		 */
+		tzlog-backup@aefcf000 {
+			reg = <0x0 0xaefcf000 0x0 0x3000>;
+			no-map;
+		};
+
+		wdog-cpuctx@aefd2000 {
+			reg = <0x0 0xaefd2000 0x0 0x2e000>;
+			no-map;
+		};
+
+		/*
+		 * Out of the linear map, as on 4.19: pstore maps it write
+		 * combined, and a cacheable alias of the same RAM could keep
+		 * stale lines over what it wrote.
+		 */
 		ramoops@af000000 {
 			compatible = "ramoops";
 			reg = <0x0 0xaf000000 0x0 0xc0000>;
+			no-map;
 			record-size = <0x20000>;
 			console-size = <0x40000>;
 			pmsg-size = <0x40000>;
