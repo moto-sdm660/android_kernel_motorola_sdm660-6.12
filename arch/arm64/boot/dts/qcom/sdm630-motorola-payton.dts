@@ -1058,6 +1058,8 @@ soc {
 
 		/* GFX memory accelerator select (msm-4.19 gfx_mem_acc_vreg) */
 		qcom,gfx-mem-acc = <0x01fcf004>;
+		/* GFX LDO / head switch control (msm-4.19 gfx_ldo_vreg) */
+		qcom,gfx-ldo = <0x0506e000>;
 
 		/* The GPU speed bin fuse picks the frequency table below */
 		nvmem-cells = <&gpu_speed_bin>;

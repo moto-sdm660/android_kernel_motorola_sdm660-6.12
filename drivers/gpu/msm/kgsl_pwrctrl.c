@@ -12,6 +12,7 @@
 #include <linux/regulator/consumer.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_qos.h>
+#include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/thermal.h>
 #include <linux/msm_kgsl.h>
@@ -1369,6 +1370,78 @@ static void kgsl_pwrctrl_set_mem_acc(struct kgsl_pwrctrl *pwr, bool high)
 	mb();
 }
 
+/*
+ * GX takes VDD_CX either through the GFX LDO or through its head switch
+ * (BHS). msm-4.19 keeps it on the BHS at every corner (the CPR4 node allows
+ * LDO mode at none), so GX follows the CX votes. Nothing sets it here: log
+ * what the bootloader left and move a GX left on the LDO to the BHS, with the
+ * live switch of msm_gfx_ldo.c (switch_mode_to_bhs).
+ */
+#define GFX_LDO_PWRSWITCH_CTRL		0x1c
+#define GFX_LDO_PWRSWITCH_STATUS	0x28
+#define GFX_LDO_VREF_SET		0x18
+#define GFX_LDO_ACK_SW_OVR		BIT(8)
+#define GFX_LDO_PWR_SRC_SEL		BIT(9)
+#define GFX_LDO_BYPASS			BIT(6)
+#define GFX_LDO_PDN			BIT(5)
+#define GFX_LDO_UNDER_SW_CTRL		BIT(4)
+#define GFX_LDO_BHS_EN_REST		BIT(2)
+#define GFX_LDO_BHS_EN_FEW		BIT(1)
+#define GFX_LDO_BHS_UNDER_SW_CTL	BIT(0)
+#define GFX_LDO_BHS_EN_REST_ACK		BIT(1)
+
+static void kgsl_pwrctrl_gfx_ldo_to_bhs(struct device *dev, void __iomem *ldo)
+{
+	u32 ctl = readl_relaxed(ldo + GFX_LDO_PWRSWITCH_CTRL);
+	u32 status;
+	int timeout = 50;
+
+	dev_info(dev, "GFX LDO at boot: ctrl 0x%08x status 0x%08x vref 0x%08x: GX on the %s\n",
+		 ctl, readl_relaxed(ldo + GFX_LDO_PWRSWITCH_STATUS),
+		 readl_relaxed(ldo + GFX_LDO_VREF_SET),
+		 (ctl & GFX_LDO_PWR_SRC_SEL) ? "LDO" : "BHS");
+
+	if (!(ctl & GFX_LDO_PWR_SRC_SEL))
+		return;
+
+	ctl |= GFX_LDO_ACK_SW_OVR;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl &= ~GFX_LDO_PWR_SRC_SEL;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl &= ~GFX_LDO_PDN;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl |= GFX_LDO_UNDER_SW_CTRL;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl |= GFX_LDO_BHS_EN_FEW;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl |= GFX_LDO_BHS_EN_REST;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	mb();
+
+	while (--timeout) {
+		status = readl_relaxed(ldo + GFX_LDO_PWRSWITCH_STATUS);
+		if (status & GFX_LDO_BHS_EN_REST_ACK)
+			break;
+		udelay(10);
+	}
+	if (!timeout)
+		dev_err(dev, "GFX BHS power-up not acked: status 0x%x\n", status);
+
+	ctl |= GFX_LDO_BYPASS;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl |= GFX_LDO_PDN;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl &= ~GFX_LDO_ACK_SW_OVR;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	ctl &= ~GFX_LDO_BHS_UNDER_SW_CTL;
+	writel_relaxed(ctl, ldo + GFX_LDO_PWRSWITCH_CTRL);
+	mb();
+
+	dev_info(dev, "GFX moved to the BHS: ctrl 0x%08x status 0x%08x\n",
+		 readl_relaxed(ldo + GFX_LDO_PWRSWITCH_CTRL),
+		 readl_relaxed(ldo + GFX_LDO_PWRSWITCH_STATUS));
+}
+
 static int kgsl_pwtctrl_enable_gx_gdsc(struct kgsl_device *device)
 {
 	struct regulator *regulator = device->pwrctrl.gx_gdsc;
@@ -1531,6 +1604,16 @@ int kgsl_pwrctrl_probe_regulators(struct kgsl_device *device,
 				if (pwr->mem_acc)
 					dev_info(&pdev->dev, "GFX mem-acc 0x%08x at boot: 0x%x\n",
 						 addr, readl_relaxed(pwr->mem_acc));
+			}
+		}
+		{
+			u32 addr;
+			void __iomem *ldo;
+
+			if (!of_property_read_u32(pdev->dev.of_node, "qcom,gfx-ldo", &addr)) {
+				ldo = devm_ioremap(&pdev->dev, addr, 0x34);
+				if (ldo)
+					kgsl_pwrctrl_gfx_ldo_to_bhs(&pdev->dev, ldo);
 			}
 		}
 		return 0;
