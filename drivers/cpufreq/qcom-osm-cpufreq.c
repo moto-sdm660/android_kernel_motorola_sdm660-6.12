@@ -95,7 +95,10 @@ static int osm_cpufreq_init(struct cpufreq_policy *policy)
 	if (IS_ERR(clk))
 		return PTR_ERR(clk);
 
-	/* the CPUs that share this cluster clock */
+	/*
+	 * The CPUs that share this cluster clock. Each clk_get() returns its own
+	 * handle, so compare the clocks behind them, not the pointers.
+	 */
 	for_each_possible_cpu(cpu) {
 		struct device *dev = get_cpu_device(cpu);
 		struct clk *c;
@@ -104,7 +107,7 @@ static int osm_cpufreq_init(struct cpufreq_policy *policy)
 			continue;
 		c = clk_get(dev, NULL);
 		if (!IS_ERR(c)) {
-			if (c == clk)
+			if (clk_is_match(c, clk))
 				cpumask_set_cpu(cpu, policy->cpus);
 			clk_put(c);
 		}
