@@ -775,7 +775,19 @@ fail:
 	return ret;
 }
 
-static int mdp5_setup_interconnect(struct platform_device *pdev)
+#define MDP5_SCANOUT_BW	MBps_to_icc(6400)
+
+static void mdp5_set_bandwidth(struct mdp5_kms *mdp5_kms, u32 peak)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(mdp5_kms->path); i++)
+		if (!IS_ERR_OR_NULL(mdp5_kms->path[i]))
+			icc_set_bw(mdp5_kms->path[i], 0, peak);
+}
+
+static int mdp5_setup_interconnect(struct platform_device *pdev,
+				   struct mdp5_kms *mdp5_kms)
 {
 	struct icc_path *path0 = msm_icc_get(&pdev->dev, "mdp0-mem");
 	struct icc_path *path1 = msm_icc_get(&pdev->dev, "mdp1-mem");
@@ -795,12 +807,12 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
 		return 0;
 	}
 
-	icc_set_bw(path0, 0, MBps_to_icc(6400));
+	mdp5_kms->path[0] = path0;
+	mdp5_kms->path[1] = path1;
+	mdp5_kms->path[2] = path_rot;
 
-	if (!IS_ERR_OR_NULL(path1))
-		icc_set_bw(path1, 0, MBps_to_icc(6400));
-	if (!IS_ERR_OR_NULL(path_rot))
-		icc_set_bw(path_rot, 0, MBps_to_icc(6400));
+	/* the bootloader splash may still be scanning out */
+	mdp5_set_bandwidth(mdp5_kms, MDP5_SCANOUT_BW);
 
 	return 0;
 }
@@ -819,7 +831,7 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	if (!mdp5_kms)
 		return -ENOMEM;
 
-	ret = mdp5_setup_interconnect(pdev);
+	ret = mdp5_setup_interconnect(pdev, mdp5_kms);
 	if (ret)
 		return ret;
 
@@ -871,9 +883,15 @@ static __maybe_unused int mdp5_runtime_suspend(struct device *dev)
 	struct msm_drm_private *priv = platform_get_drvdata(pdev);
 	struct mdp5_kms *mdp5_kms = to_mdp5_kms(to_mdp_kms(priv->kms));
 
+	int ret;
+
 	DBG("");
 
-	return mdp5_disable(mdp5_kms);
+	ret = mdp5_disable(mdp5_kms);
+	if (!ret)
+		mdp5_set_bandwidth(mdp5_kms, 0);
+
+	return ret;
 }
 
 static __maybe_unused int mdp5_runtime_resume(struct device *dev)
@@ -883,6 +901,8 @@ static __maybe_unused int mdp5_runtime_resume(struct device *dev)
 	struct mdp5_kms *mdp5_kms = to_mdp5_kms(to_mdp_kms(priv->kms));
 
 	DBG("");
+
+	mdp5_set_bandwidth(mdp5_kms, MDP5_SCANOUT_BW);
 
 	return mdp5_enable(mdp5_kms);
 }

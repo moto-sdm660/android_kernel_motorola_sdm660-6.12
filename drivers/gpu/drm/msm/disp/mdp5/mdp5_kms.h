@@ -64,6 +64,9 @@ struct mdp5_kms {
 
 	bool rpm_enabled;
 
+	/* scanout bandwidth, voted only while runtime active */
+	struct icc_path *path[3];
+
 	struct mdp_irq error_handler;
 
 	int enable_count;
