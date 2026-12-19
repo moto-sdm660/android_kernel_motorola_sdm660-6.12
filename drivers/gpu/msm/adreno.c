@@ -846,6 +846,30 @@ static int adreno_of_get_pwrlevels(struct adreno_device *adreno_dev,
 		}
 	}
 
+	/*
+	 * msm-4.19 treats speed bin 0 as the default table: a part whose fuse
+	 * names a bin the DT doesn't list still gets a GPU instead of none.
+	 */
+	for_each_child_of_node(node, child) {
+		u32 bin;
+		int ret;
+
+		if (of_property_read_u32(child, "qcom,speed-bin", &bin) || bin)
+			continue;
+
+		dev_warn(&device->pdev->dev,
+			 "No table for speed_bin:%d, using speed bin 0\n",
+			 device->speed_bin);
+		ret = adreno_of_parse_pwrlevels(adreno_dev, child);
+		if (!ret) {
+			adreno_of_get_initial_pwrlevels(&device->pwrctrl, child);
+			adreno_of_get_limits(adreno_dev, parent);
+			adreno_of_get_limits(adreno_dev, child);
+		}
+		of_node_put(child);
+		return ret;
+	}
+
 	dev_err(&device->pdev->dev,
 		"No match for speed_bin:%d and soc_code:0x%x\n",
 		device->speed_bin, device->soc_code);
@@ -1270,6 +1294,7 @@ int adreno_device_probe(struct platform_device *pdev,
 		goto err;
 
 	device->speed_bin = status;
+	dev_info(&pdev->dev, "GPU speed bin %d\n", status);
 
 	adreno_read_soc_code(device);
 

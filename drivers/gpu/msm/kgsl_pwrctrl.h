@@ -121,6 +121,11 @@ struct kgsl_pwrctrl {
 	struct device *gx_pd;
 	/** @rail_pd: VDD_CX and VDD_MX rpmpd votes, held while GX is on */
 	struct device *rail_pd[2];
+	/**
+	 * @mem_acc: GFX memory accelerator select (acc-sel-l1), bit 0 set for the
+	 * low voltage corners and clear at the high ones, as msm-4.19 mem-acc
+	 */
+	void __iomem *mem_acc;
 	/** @gx_gdsc: Pointer to the GX domain parent supply */
 	struct regulator *gx_gdsc_parent;
 	/** @gx_gdsc_parent_min_corner: Minimum supply voltage for GX parent */

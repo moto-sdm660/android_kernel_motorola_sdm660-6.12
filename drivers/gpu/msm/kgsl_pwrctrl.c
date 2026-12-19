@@ -1347,6 +1347,27 @@ int kgsl_pwrctrl_enable_cx_gdsc(struct kgsl_device *device)
 	return ret;
 }
 
+/*
+ * The GFX memories have an accelerator select that msm-4.19 switches with
+ * the GPU corner (gfx_mem_acc_vreg, qcom,corner-acc-map = <0x1 0x0>): set
+ * at the low voltage corners, clear from SVS_L1 up. The rails are at TURBO
+ * whenever GX is on, so clear it while GX is on and set it again before the
+ * rails drop.
+ */
+static void kgsl_pwrctrl_set_mem_acc(struct kgsl_pwrctrl *pwr, bool high)
+{
+	u32 val;
+
+	if (!pwr->mem_acc)
+		return;
+
+	val = readl_relaxed(pwr->mem_acc);
+	val = high ? (val & ~BIT(0)) : (val | BIT(0));
+	writel_relaxed(val, pwr->mem_acc);
+	/* the memories must see it before GX runs or the rails drop */
+	mb();
+}
+
 static int kgsl_pwtctrl_enable_gx_gdsc(struct kgsl_device *device)
 {
 	struct regulator *regulator = device->pwrctrl.gx_gdsc;
@@ -1361,9 +1382,12 @@ static int kgsl_pwtctrl_enable_gx_gdsc(struct kgsl_device *device)
 			    pm_runtime_resume_and_get(device->pwrctrl.rail_pd[i]))
 				dev_err(device->dev, "Failed to raise rail %d\n", i);
 
+		kgsl_pwrctrl_set_mem_acc(&device->pwrctrl, true);
+
 		ret = pm_runtime_resume_and_get(device->pwrctrl.gx_pd);
 		if (ret) {
 			dev_err(device->dev, "Failed to enable GX: %d\n", ret);
+			kgsl_pwrctrl_set_mem_acc(&device->pwrctrl, false);
 			for (i = 0; i < ARRAY_SIZE(device->pwrctrl.rail_pd); i++)
 				if (device->pwrctrl.rail_pd[i])
 					pm_runtime_put_sync(device->pwrctrl.rail_pd[i]);
@@ -1407,6 +1431,7 @@ static void kgsl_pwrctrl_disable_gx_gdsc(struct kgsl_device *device)
 		int i;
 
 		pm_runtime_put_sync(device->pwrctrl.gx_pd);
+		kgsl_pwrctrl_set_mem_acc(&device->pwrctrl, false);
 		for (i = 0; i < ARRAY_SIZE(device->pwrctrl.rail_pd); i++)
 			if (device->pwrctrl.rail_pd[i])
 				pm_runtime_put_sync(device->pwrctrl.rail_pd[i]);
@@ -1494,6 +1519,17 @@ int kgsl_pwrctrl_probe_regulators(struct kgsl_device *device,
 				}
 				dev_pm_genpd_set_performance_state(rail, 384 /* TURBO */);
 				pwr->rail_pd[i] = rail;
+			}
+		}
+		{
+			u32 addr;
+
+			if (!of_property_read_u32(pdev->dev.of_node,
+						  "qcom,gfx-mem-acc", &addr)) {
+				pwr->mem_acc = devm_ioremap(&pdev->dev, addr, 4);
+				if (pwr->mem_acc)
+					dev_info(&pdev->dev, "GFX mem-acc 0x%08x at boot: 0x%x\n",
+						 addr, readl_relaxed(pwr->mem_acc));
 			}
 		}
 		return 0;
