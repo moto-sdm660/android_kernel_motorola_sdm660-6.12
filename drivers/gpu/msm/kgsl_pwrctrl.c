@@ -11,6 +11,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
 #include <linux/pm_domain.h>
+#include <linux/pm_qos.h>
 #include <linux/slab.h>
 #include <linux/thermal.h>
 #include <linux/msm_kgsl.h>
@@ -2279,10 +2280,39 @@ int kgsl_pwrctrl_change_state(struct kgsl_device *device, int state)
 	return status;
 }
 
+/*
+ * msm-4.19 asked for a CPU wakeup latency of qcom,pm-qos-active-latency
+ * (424 us on SDM630) while the GPU was active, so that the CPUs feeding it
+ * and taking its interrupts skip the power collapse states (1.6-1.8 ms to
+ * come back). 0 turns it off.
+ */
+static unsigned int kgsl_active_cpu_latency_us = 424;
+module_param_named(active_cpu_latency_us, kgsl_active_cpu_latency_us, uint, 0644);
+
+static void kgsl_pwrctrl_cpu_latency(unsigned int state)
+{
+	static struct pm_qos_request req;
+	s32 val;
+
+	if (state == KGSL_STATE_ACTIVE && kgsl_active_cpu_latency_us)
+		val = kgsl_active_cpu_latency_us;
+	else if (state == KGSL_STATE_SLUMBER || state == KGSL_STATE_SUSPEND ||
+		 state == KGSL_STATE_INIT || state == KGSL_STATE_ACTIVE)
+		val = PM_QOS_DEFAULT_VALUE;
+	else
+		return;
+
+	if (!cpu_latency_qos_request_active(&req))
+		cpu_latency_qos_add_request(&req, val);
+	else
+		cpu_latency_qos_update_request(&req, val);
+}
+
 void kgsl_pwrctrl_set_state(struct kgsl_device *device,
 				unsigned int state)
 {
 	trace_kgsl_pwr_set_state(device, state);
+	kgsl_pwrctrl_cpu_latency(state);
 	device->state = state;
 	device->requested_state = KGSL_STATE_NONE;
 
