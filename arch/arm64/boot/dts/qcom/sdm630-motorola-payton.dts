@@ -1820,3 +1820,38 @@ soc {
 &{/thermal-zones/gpu-thermal/cooling-maps/map0} {
 	cooling-device = <&msm_gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
 };
+
+/*
+ * Mainline throttles the CPUs from 70 degC and the GPU from 85 degC, on the
+ * per-core TSENS sensors: busy UI work gets there and step_wise takes the
+ * clusters down a level every 250 ms. msm-4.19 stepped the CPUs down only at
+ * 105 degC (LMh guarded the current) and the GPU at 95 degC. Throttle both
+ * from 95 degC; the critical trips stay at 110 degC.
+ */
+&cpu0_alert0 {
+	temperature = <95000>;
+};
+
+&cpu1_alert0 {
+	temperature = <95000>;
+};
+
+&cpu2_alert0 {
+	temperature = <95000>;
+};
+
+&cpu3_alert0 {
+	temperature = <95000>;
+};
+
+&pwr_cluster_alert0 {
+	temperature = <95000>;
+};
+
+&gpu_alert0 {
+	temperature = <95000>;
+};
+
+&{/thermal-zones/gpu-thermal/trips/trip-point1} {
+	temperature = <100000>;
+};
