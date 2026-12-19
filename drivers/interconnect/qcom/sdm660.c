@@ -1541,6 +1541,7 @@ static const struct qcom_icc_desc sdm660_bimc = {
 	.nodes = sdm660_bimc_nodes,
 	.num_nodes = ARRAY_SIZE(sdm660_bimc_nodes),
 	.bus_clk_desc = &bimc_clk,
+	.keep_alive = true,
 	.regmap_cfg = &sdm660_bimc_regmap_config,
 	.ab_coeff = 153,
 };
@@ -1597,6 +1598,7 @@ static const struct qcom_icc_desc sdm660_cnoc = {
 	.nodes = sdm660_cnoc_nodes,
 	.num_nodes = ARRAY_SIZE(sdm660_cnoc_nodes),
 	.bus_clk_desc = &bus_2_clk,
+	.keep_alive = true,
 	.regmap_cfg = &sdm660_cnoc_regmap_config,
 };
 
@@ -1698,6 +1700,7 @@ static const struct qcom_icc_desc sdm660_snoc = {
 	.nodes = sdm660_snoc_nodes,
 	.num_nodes = ARRAY_SIZE(sdm660_snoc_nodes),
 	.bus_clk_desc = &bus_1_clk,
+	.keep_alive = true,
 	.regmap_cfg = &sdm660_snoc_regmap_config,
 };
 
@@ -1712,12 +1715,19 @@ static const struct of_device_id sdm660_noc_of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, sdm660_noc_of_match);
 
+static void sdm660_noc_sync_state(struct device *dev)
+{
+	dev_info(dev, "consumers probed, releasing the boot bandwidth floor\n");
+	icc_sync_state(dev);
+}
+
 static struct platform_driver sdm660_noc_driver = {
 	.probe = qnoc_probe,
 	.remove_new = qnoc_remove,
 	.driver = {
 		.name = "qnoc-sdm660",
 		.of_match_table = sdm660_noc_of_match,
+		.sync_state = sdm660_noc_sync_state,
 	},
 };
 module_platform_driver(sdm660_noc_driver);
