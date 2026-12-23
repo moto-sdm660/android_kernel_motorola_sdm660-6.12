@@ -86,7 +86,7 @@ impl Shrinker {
         if shrinker.is_null() {
             // SAFETY: We initialized it, so its okay to destroy it.
             unsafe { bindings::list_lru_destroy(self.list_lru.get()) };
-            return Err(Error::from_errno(ret));
+            return Err(ENOMEM);
         }
 
         // SAFETY: We're about to register the shrinker, and these are the fields we need to
@@ -104,6 +104,26 @@ impl Shrinker {
         unsafe { self.inner.get().write(shrinker) };
 
         Ok(())
+    }
+
+    /// Unregister this shrinker and destroy its LRU.
+    ///
+    /// # Safety
+    ///
+    /// The shrinker must be registered. The caller must ensure it is
+    /// unregistered only once and that no `ShrinkablePageRange` can use it
+    /// during or after this call.
+    pub(crate) unsafe fn unregister(&'static self) {
+        // SAFETY: A successful register initialized list_lru and
+        // stored the registered shrinker in inner.
+        unsafe {
+            let shrinker = *self.inner.get();
+            if !shrinker.is_null() {
+                bindings::shrinker_free(shrinker);
+                self.inner.get().write(ptr::null_mut());
+            }
+            bindings::list_lru_destroy(self.list_lru.get());
+        }
     }
 }
 
@@ -790,9 +810,11 @@ unsafe extern "C" fn rust_shrink_free_page(
 
     if let Some(vma) = check_vma(&vma_read, range_ptr) {
         let user_page_addr = vma_addr + (page_index << PAGE_SHIFT);
-        crate::trace::trace_unmap_user_start(pid, page_index);
-        vma.zap_page_range_single(user_page_addr, PAGE_SIZE);
-        crate::trace::trace_unmap_user_end(pid, page_index);
+        if user_page_addr < vma.end() {
+            crate::trace::trace_unmap_user_start(pid, page_index);
+            vma.zap_page_range_single(user_page_addr, PAGE_SIZE);
+            crate::trace::trace_unmap_user_end(pid, page_index);
+        }
     }
 
     drop(vma_read);

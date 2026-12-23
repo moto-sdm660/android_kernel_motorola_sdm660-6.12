@@ -1853,6 +1853,7 @@
   sched_set_normal
   sched_setscheduler
   schedule
+  schedule_hrtimeout_range_clock
   schedule_timeout
   schedule_timeout_interruptible
   scmi_driver_register

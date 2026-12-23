@@ -435862,6 +435862,13 @@ function {
   parameter_id: 0x0057b869
 }
 function {
+  id: 0x9bbd2995
+  return_type_id: 0x6720d32f
+  parameter_id: 0x18bd6530
+  parameter_id: 0x04c02b90
+  parameter_id: 0x064d6086
+}
+function {
   id: 0x9bbd58e3
   return_type_id: 0x6720d32f
   parameter_id: 0x18bd6530
@@ -438799,6 +438806,14 @@ function {
   parameter_id: 0x12651688
   parameter_id: 0xc9082b19
   parameter_id: 0xc9082b19
+}
+function {
+  id: 0x9c60e511
+  return_type_id: 0x6720d32f
+  parameter_id: 0x0ee13889
+  parameter_id: 0x92233392
+  parameter_id: 0x4754c3e4
+  parameter_id: 0x4478ba6b
 }
 function {
   id: 0x9c61211e
@@ -459623,6 +459638,15 @@ elf_symbol {
   full_name: "__traceiter_android_vh_copy_process"
 }
 elf_symbol {
+  id: 0x4f93f2b1
+  name: "__traceiter_android_vh_count_shadow_nodes"
+  is_defined: true
+  symbol_type: FUNCTION
+  crc: 0x4f159e10
+  type_id: 0x9bbd2995
+  full_name: "__traceiter_android_vh_count_shadow_nodes"
+}
+elf_symbol {
   id: 0x21cae9c7
   name: "__traceiter_android_vh_count_workingset_refault"
   is_defined: true
@@ -468621,6 +468645,15 @@ elf_symbol {
   crc: 0x7c5aa8a7
   type_id: 0x18ccbd2c
   full_name: "__tracepoint_android_vh_copy_process"
+}
+elf_symbol {
+  id: 0xc54bd9cf
+  name: "__tracepoint_android_vh_count_shadow_nodes"
+  is_defined: true
+  symbol_type: OBJECT
+  crc: 0x7c5aa8a7
+  type_id: 0x18ccbd2c
+  full_name: "__tracepoint_android_vh_count_shadow_nodes"
 }
 elf_symbol {
   id: 0xbe784d1d
@@ -506059,6 +506092,15 @@ elf_symbol {
   full_name: "irq_domain_remove"
 }
 elf_symbol {
+  id: 0xa36ca39a
+  name: "irq_domain_remove_generic_chips"
+  is_defined: true
+  symbol_type: FUNCTION
+  crc: 0x0f659940
+  type_id: 0x16b0ef4b
+  full_name: "irq_domain_remove_generic_chips"
+}
+elf_symbol {
   id: 0xa7d2492e
   name: "irq_domain_set_hwirq_and_chip"
   is_defined: true
@@ -527052,6 +527094,15 @@ elf_symbol {
   crc: 0x9fcf51c6
   type_id: 0x9c61f4f3
   full_name: "schedule_hrtimeout_range"
+}
+elf_symbol {
+  id: 0xeb3785c4
+  name: "schedule_hrtimeout_range_clock"
+  is_defined: true
+  symbol_type: FUNCTION
+  crc: 0x8616e24b
+  type_id: 0x9c60e511
+  full_name: "schedule_hrtimeout_range_clock"
 }
 elf_symbol {
   id: 0x34a94ed3
@@ -550190,6 +550241,7 @@ interface {
   symbol_id: 0xa4527895
   symbol_id: 0x6a6d764a
   symbol_id: 0x63b166c2
+  symbol_id: 0x4f93f2b1
   symbol_id: 0x21cae9c7
   symbol_id: 0x4d4171e3
   symbol_id: 0x78cea29d
@@ -551190,6 +551242,7 @@ interface {
   symbol_id: 0x9d49459f
   symbol_id: 0x74ff0a60
   symbol_id: 0xe054bfe0
+  symbol_id: 0xc54bd9cf
   symbol_id: 0xbe784d1d
   symbol_id: 0x46bcbbc9
   symbol_id: 0xd5e0fc87
@@ -555346,6 +555399,7 @@ interface {
   symbol_id: 0x3cc69c51
   symbol_id: 0x65a01275
   symbol_id: 0xb0b89150
+  symbol_id: 0xa36ca39a
   symbol_id: 0xa7d2492e
   symbol_id: 0x313a31e6
   symbol_id: 0x054ef290
@@ -557677,6 +557731,7 @@ interface {
   symbol_id: 0x11ca9115
   symbol_id: 0xf4841d33
   symbol_id: 0x8df6a8b8
+  symbol_id: 0xeb3785c4
   symbol_id: 0x34a94ed3
   symbol_id: 0x3bc1cc84
   symbol_id: 0xb05cd7bd

@@ -397,6 +397,20 @@
 &pm660_charger {
 	monitored-battery = <&battery>;
 
+	/* Type-C role changes: a sink attached turns on OTG and host mode */
+	interrupts = <0x0 0x13 0x4 IRQ_TYPE_EDGE_BOTH>,
+		     <0x0 0x12 0x2 IRQ_TYPE_EDGE_BOTH>,
+		     <0x0 0x16 0x1 IRQ_TYPE_EDGE_RISING>,
+		     <0x0 0x13 0x6 IRQ_TYPE_EDGE_RISING>,
+		     <0x0 0x10 0x1 IRQ_TYPE_EDGE_RISING>,
+		     <0x0 0x13 0x7 IRQ_TYPE_EDGE_BOTH>;
+	interrupt-names = "usb-plugin",
+			  "bat-ov",
+			  "wdog-bark",
+			  "usbin-icl-change",
+			  "chg-state-change",
+			  "type-c-change";
+
 	status = "okay";
 };
 
@@ -914,7 +928,9 @@
 		snps,dis_enblslpm_quirk;
 		snps,parkmode-disable-ss-quirk;
 		snps,hird-threshold = /bits/ 8 <0>;
-		dr_mode = "peripheral";
+		/* The charger's Type-C detection picks the role */
+		dr_mode = "otg";
+		extcon = <&pm660_charger>;
 		maximum-speed = "high-speed";
 		phys = <&qusb2phy0>;
 		phy-names = "usb2-phy";
