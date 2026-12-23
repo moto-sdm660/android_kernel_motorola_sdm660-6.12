@@ -4160,6 +4160,15 @@ static int __venus_power_on(struct venus_hfi_device *device)
 				"Failed to scale clocks, performance might be affected\n");
 		rc = 0;
 	}
+	/*
+	 * Clear VBIF AXI halt in case VENUS_GDSC stayed powered across
+	 * suspend (e.g. while genpd sync_state is pending); otherwise Venus
+	 * boots (CTRL_STATUS=0x101) but all DDR/HFI queue reads stay blocked.
+	 */
+	__write_register(device, VENUS_VBIF_AXI_HALT_CTRL0,
+			 __read_register(device, VENUS_VBIF_AXI_HALT_CTRL0) &
+			 ~VENUS_VBIF_AXI_HALT_CTRL0_HALT_REQ);
+
 	__write_register(device, VIDC_WRAPPER_INTR_MASK,
 			VIDC_WRAPPER_INTR_MASK_A2HVCODEC_BMSK);
 	device->intr_status = 0;
