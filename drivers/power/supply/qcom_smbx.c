@@ -102,6 +102,9 @@
 #define USBIN_LT_3P6V_RT_STS_BIT			BIT(1)
 #define USBIN_COLLAPSE_RT_STS_BIT			BIT(0)
 
+#define CMD_OTG						0x140
+#define OTG_EN_BIT					BIT(0)
+
 #define OTG_CFG						0x153
 #define OTG_RESERVED_MASK				GENMASK(7, 6)
 #define DIS_OTG_ON_TLIM_BIT				BIT(5)
@@ -257,6 +260,9 @@
 #define USB51_MODE_BIT					BIT(1)
 #define USBIN_MODE_CHG_BIT				BIT(0)
 
+#define TYPE_C_INTRPT_ENB				0x367
+#define TYPEC_CCSTATE_CHANGE_INT_EN_BIT			BIT(2)
+
 #define TYPE_C_INTRPT_ENB_SOFTWARE_CTRL			0x368
 #define EXIT_SNK_BASED_ON_CC_BIT			BIT(7)
 #define VCONN_EN_ORIENTATION_BIT			BIT(6)
@@ -389,6 +395,9 @@ struct smb_init_register {
  * @usb_in_i_chan:	USB_IN current measurement channel
  * @usb_in_v_chan:	USB_IN voltage measurement channel
  * @chg_psy:		Charger power supply instance
+ * @edev:		VBUS and host-mode cables for the USB controller
+ * @otg_en:		The boost is feeding VBUS to an attached sink
+ * @otg_usb_susp:	USBIN suspend state to restore when the boost stops
  */
 struct smb_chip {
 	struct device *dev;
@@ -408,9 +417,11 @@ struct smb_chip {
 
 	struct power_supply *chg_psy;
 	struct extcon_dev *edev;
+	bool otg_en;
+	unsigned int otg_usb_susp;
 };
 
-/* EXTCON_USB_HOST is never set: dwc3-qcom asks for both cables */
+/* EXTCON_USB_HOST follows the Type-C role: a sink attached makes us the host */
 static const unsigned int smb_extcon_cable[] = {
 	EXTCON_USB,
 	EXTCON_USB_HOST,
@@ -882,8 +893,110 @@ static void smb_update_extcon(struct smb_chip *chip)
 	    regmap_read(chip->regmap, chip->base + INT_RT_STS, &stat))
 		return;
 
+	/* While we feed VBUS ourselves, the plugin status sees our own boost */
 	extcon_set_state_sync(chip->edev, EXTCON_USB,
-			      !!(stat & USBIN_PLUGIN_RT_STS_BIT));
+			      !chip->otg_en && (stat & USBIN_PLUGIN_RT_STS_BIT));
+}
+
+/*
+ * Feed VBUS from the boost, as the downstream smb-lib does for a sink: halt
+ * the buck-boost one cycle in eight, suspend USBIN so the charger does not
+ * pull from our own output, then switch the boost on.
+ */
+static int smb_set_otg(struct smb_chip *chip, bool on)
+{
+	unsigned int susp;
+	int rc;
+
+	if (chip->otg_en == on)
+		return 0;
+
+	if (on) {
+		rc = regmap_read(chip->regmap, chip->base + USBIN_CMD_IL, &susp);
+		if (rc < 0)
+			return rc;
+		chip->otg_usb_susp = susp & USBIN_SUSPEND_BIT;
+
+		rc = regmap_update_bits(chip->regmap,
+					chip->base + OTG_ENG_OTG_CFG,
+					ENG_BUCKBOOST_HALT1_8_MODE_BIT,
+					ENG_BUCKBOOST_HALT1_8_MODE_BIT);
+		if (rc < 0)
+			return rc;
+
+		rc = regmap_update_bits(chip->regmap, chip->base + USBIN_CMD_IL,
+					USBIN_SUSPEND_BIT, USBIN_SUSPEND_BIT);
+		if (rc < 0)
+			return rc;
+
+		rc = regmap_write(chip->regmap, chip->base + CMD_OTG, OTG_EN_BIT);
+		if (rc < 0) {
+			regmap_update_bits(chip->regmap,
+					   chip->base + USBIN_CMD_IL,
+					   USBIN_SUSPEND_BIT, chip->otg_usb_susp);
+			return rc;
+		}
+	} else {
+		rc = regmap_write(chip->regmap, chip->base + CMD_OTG, 0);
+		if (rc < 0)
+			return rc;
+
+		rc = regmap_update_bits(chip->regmap, chip->base + USBIN_CMD_IL,
+					USBIN_SUSPEND_BIT, chip->otg_usb_susp);
+		if (rc < 0)
+			return rc;
+	}
+
+	chip->otg_en = on;
+	dev_info(chip->dev, "OTG %s\n", on ? "on" : "off");
+	return 0;
+}
+
+/*
+ * The PMIC toggles as a dual-role port by itself. After debounce,
+ * UFP_DFP_MODE_STATUS says whether it attached as a source (a sink such as
+ * an OTG adapter is on the other end): then we are the USB host and feed
+ * VBUS. Anything else, including a detach, goes back to device mode.
+ */
+static void smb_update_typec(struct smb_chip *chip)
+{
+	unsigned int stat;
+	bool host;
+	int rc;
+
+	if (regmap_read(chip->regmap, chip->base + TYPE_C_STATUS_4, &stat))
+		return;
+
+	host = (stat & TYPEC_DEBOUNCE_DONE_STATUS_BIT) &&
+	       (stat & CC_ATTACHED_BIT) && (stat & UFP_DFP_MODE_STATUS_BIT);
+
+	rc = smb_set_otg(chip, host);
+	if (rc < 0) {
+		dev_err(chip->dev, "Couldn't %s OTG: %d\n",
+			host ? "enable" : "disable", rc);
+		host = false;
+	}
+
+	if (!chip->edev)
+		return;
+
+	if (host) {
+		smb_update_extcon(chip);
+		extcon_set_state_sync(chip->edev, EXTCON_USB_HOST, true);
+	} else {
+		extcon_set_state_sync(chip->edev, EXTCON_USB_HOST, false);
+		smb_update_extcon(chip);
+	}
+}
+
+static irqreturn_t smb_handle_typec_change(int irq, void *data)
+{
+	struct smb_chip *chip = data;
+
+	smb_update_typec(chip);
+	power_supply_changed(chip->chg_psy);
+
+	return IRQ_HANDLED;
 }
 
 static irqreturn_t smb_handle_usb_plugin(int irq, void *data)
@@ -1253,6 +1366,32 @@ skip_float_voltage:
 	if (rc < 0)
 		return rc;
 
+	/* Optional: without it the port stays a USB device, as before */
+	irq = platform_get_irq_byname_optional(pdev, "type-c-change");
+	if (irq > 0) {
+		rc = regmap_update_bits(chip->regmap,
+					chip->base + TYPE_C_INTRPT_ENB,
+					TYPEC_CCSTATE_CHANGE_INT_EN_BIT,
+					TYPEC_CCSTATE_CHANGE_INT_EN_BIT);
+		if (rc < 0)
+			return dev_err_probe(chip->dev, rc,
+					     "Couldn't enable Type-C interrupts\n");
+
+		rc = devm_request_threaded_irq(chip->dev, irq, NULL,
+					       smb_handle_typec_change,
+					       IRQF_ONESHOT, "type-c-change",
+					       chip);
+		if (rc < 0)
+			return dev_err_probe(chip->dev, rc,
+					     "Couldn't request irq type-c-change\n");
+
+		/* Booted with an OTG adapter in: no change interrupt for that */
+		smb_update_typec(chip);
+	} else if (irq != -ENXIO) {
+		return dev_err_probe(chip->dev, irq,
+				     "Couldn't get irq type-c-change\n");
+	}
+
 	/* Optional: not every device tree lists it */
 	irq = platform_get_irq_byname_optional(pdev, "chg-state-change");
 	if (irq > 0) {
@@ -1315,8 +1454,18 @@ static const struct of_device_id smb_match_id_table[] = {
 };
 MODULE_DEVICE_TABLE(of, smb_match_id_table);
 
+/* Don't leave the boost on into the bootloader or a powered-off phone */
+static void smb_shutdown(struct platform_device *pdev)
+{
+	struct smb_chip *chip = platform_get_drvdata(pdev);
+
+	if (chip)
+		smb_set_otg(chip, false);
+}
+
 static struct platform_driver qcom_spmi_smb = {
 	.probe = smb_probe,
+	.shutdown = smb_shutdown,
 	.driver = {
 		.name = "qcom-smbx-charger",
 		.of_match_table = smb_match_id_table,
