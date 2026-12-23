@@ -1220,16 +1220,11 @@ static const struct mdp5_cfg_hw sdm630_config = {
 			MDP_PIPE_CAP_SW_PIX_EXT	|
 			0,
 	},
-	.pipe_rgb = {
-		.count = 4,
-		.base = { 0x14000, 0x16000, 0x18000, 0x1a000 },
-		.caps = MDP_PIPE_CAP_HFLIP	|
-			MDP_PIPE_CAP_VFLIP	|
-			MDP_PIPE_CAP_SCALE	|
-			MDP_PIPE_CAP_DECIMATION	|
-			MDP_PIPE_CAP_SW_PIX_EXT	|
-			0,
-	},
+	/*
+	 * No RGB pipes on SDM630: the vendor SDE and MDSS descriptions list one
+	 * VIG, three DMA and a cursor pipe only. Advertising them let a scaled
+	 * plane land on RGB0, which scans out black.
+	 */
 	.pipe_dma = {
 		.count = 2, /* driver supports max of 2 currently */
 		.base = { 0x24000, 0x26000, 0x28000 },
