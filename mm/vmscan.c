@@ -1451,6 +1451,12 @@ retry:
 				flags |= TTU_SYNC;
 
 			try_to_unmap(folio, flags);
+			/*
+			 * Flush deferred writable TLB entries before we could
+			 * drop the folio lock and others could start writeback.
+			 */
+			if (folio_test_dirty(folio))
+				try_to_unmap_flush_dirty();
 			if (folio_mapped(folio)) {
 				stat->nr_unmap_fail += nr_pages;
 				if (!was_swapbacked &&
@@ -1507,12 +1513,6 @@ retry:
 			if (!sc->may_writepage)
 				goto keep_locked;
 
-			/*
-			 * Folio is dirty. Flush the TLB if a writable entry
-			 * potentially exists to avoid CPU writes after I/O
-			 * starts and then write it out here.
-			 */
-			try_to_unmap_flush_dirty();
 			switch (pageout(folio, mapping, &plug, folio_list)) {
 			case PAGE_KEEP:
 				goto keep_locked;
@@ -5783,6 +5783,9 @@ static int run_aging(struct lruvec *lruvec, unsigned long seq,
 {
 	DEFINE_MAX_SEQ(lruvec);
 
+	if (seq < max_seq)
+		return 0;
+
 	if (seq > max_seq)
 		return -EINVAL;
 
@@ -6092,7 +6095,6 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 	struct blk_plug plug;
 	bool bypass = false;
 	bool shrink_bypass = false;
-	bool reclaim_target_exit = false;
 	unsigned int orig_may_deactivate = sc->may_deactivate;
 
 	if (lru_gen_enabled() && !root_reclaim(sc)) {
@@ -6148,12 +6150,6 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 		}
 
 		cond_resched_tasks_rcu_qs();
-
-		trace_android_vh_reclaim_target_lruvec_exit(cgroup_reclaim(sc),
-					sc->nr_reclaimed, nr_reclaimed,
-					sc->nr_to_reclaim, &reclaim_target_exit);
-		if (reclaim_target_exit)
-			break;
 
 		if (nr_reclaimed < nr_to_reclaim || proportional_reclaim)
 			continue;
@@ -6332,7 +6328,6 @@ static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 		unsigned long scanned;
 		bool bypass = false;
 		bool skip = false;
-		bool skip_current_prio = false;
 
 		/*
 		 * This loop can become CPU-bound when target memcgs
@@ -6371,11 +6366,7 @@ static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 		reclaimed = sc->nr_reclaimed;
 		scanned = sc->nr_scanned;
 
-		trace_android_vh_scan_page_skip_current_prio(cgroup_reclaim(sc),
-				sc->priority, lruvec, sc->reclaim_idx,
-				&skip_current_prio);
-		if (!skip_current_prio)
-			shrink_lruvec(lruvec, sc);
+		shrink_lruvec(lruvec, sc);
 
 		shrink_slab(sc->gfp_mask, pgdat->node_id, memcg,
 			    sc->priority);

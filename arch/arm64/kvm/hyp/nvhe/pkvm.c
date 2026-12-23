@@ -375,20 +375,24 @@ struct pkvm_hyp_vm *get_np_pkvm_hyp_vm(pkvm_handle_t handle)
 int __pkvm_reclaim_dying_guest_page(pkvm_handle_t handle, u64 pfn, u64 gfn, u8 order)
 {
 	struct pkvm_hyp_vm *hyp_vm;
-	int ret = -EINVAL;
+	int ret;
 
 	hyp_read_lock(&vm_table_lock);
 	hyp_vm = get_vm_by_handle(handle);
-	if (!hyp_vm || (hyp_vm->is_dying != PROTECTED_VM_DEAD))
-		goto unlock;
+	if (hyp_vm && hyp_vm->is_dying == PROTECTED_VM_DEAD)
+		hyp_refcount_inc(hyp_vm->refcount);
+	else
+		hyp_vm = NULL;
+	hyp_read_unlock(&vm_table_lock);
+
+	if (!hyp_vm)
+		return -EINVAL;
 
 	ret = __pkvm_host_reclaim_page(hyp_vm, pfn, gfn << PAGE_SHIFT, order);
-	if (ret)
-		goto unlock;
+	if (!ret)
+		drain_hyp_pool(&hyp_vm->pool, &hyp_vm->host_kvm->arch.pkvm.stage2_teardown_mc);
 
-	drain_hyp_pool(&hyp_vm->pool, &hyp_vm->host_kvm->arch.pkvm.stage2_teardown_mc);
-unlock:
-	hyp_read_unlock(&vm_table_lock);
+	put_pkvm_hyp_vm(hyp_vm);
 
 	return ret;
 }
@@ -1101,11 +1105,11 @@ int __pkvm_start_teardown_vm(pkvm_handle_t handle)
 	if (!hyp_vm) {
 		ret = -ENOENT;
 		goto unlock;
-	} else if (WARN_ON(hyp_refcount_get(hyp_vm->refcount))) {
-		ret = -EBUSY;
-		goto unlock;
 	} else if (hyp_vm->is_dying) {
 		ret = -EINVAL;
+		goto unlock;
+	} else if (WARN_ON(hyp_refcount_get_acquire(hyp_vm->refcount))) {
+		ret = -EBUSY;
 		goto unlock;
 	}
 
@@ -1145,7 +1149,8 @@ int __pkvm_finalize_teardown_vm(pkvm_handle_t handle)
 	if (!hyp_vm) {
 		err = -ENOENT;
 		goto err_unlock;
-	} else if (hyp_vm->is_dying != PROTECTED_VM_DEAD) {
+	} else if (hyp_vm->is_dying != PROTECTED_VM_DEAD ||
+		   hyp_refcount_get_acquire(hyp_vm->refcount)) {
 		err = -EBUSY;
 		goto err_unlock;
 	}

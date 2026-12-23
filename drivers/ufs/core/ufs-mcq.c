@@ -321,18 +321,8 @@ static void ufshcd_mcq_process_cqe(struct ufs_hba *hba,
 
 	if (cqe->command_desc_base_addr)
 		ufshcd_mcq_compl_cqe(hba, cqe);
-	else
-		dev_err(hba->dev, "Abnormal CQ entry!\n");
 }
 
-/*
- * This function is called from the UFS error handler with the UFS host
- * controller disabled (HCE = 0). Reading host controller registers, e.g. the
- * CQ tail pointer (CQTPy), may not be safe with the host controller disabled.
- * Hence, iterate over all completion queue entries. This won't result in
- * double completions because ufshcd_mcq_compl_cqe() clears a CQE after it
- * has been processed.
- */
 void ufshcd_mcq_compl_all_cqes_lock(struct ufs_hba *hba,
 				    struct ufs_hw_queue *hwq)
 {
