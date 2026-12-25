@@ -1114,6 +1114,14 @@ static const struct smb_init_register smb_init_seq[] = {
 	 * Set the enable command only once CHGR_CFG2 has selected software
 	 * control, or a charger its watchdog has disabled stays disabled.
 	 */
+	/*
+	 * Clear USBIN_SUSPEND_BIT in case the bootloader left USB input
+	 * suspended across reboot, otherwise the charger comes up in
+	 * FORCE_DISCHARGE and drains the battery while plugged in.
+	 */
+	{ .addr = USBIN_CMD_IL,
+	  .mask = USBIN_SUSPEND_BIT,
+	  .val = 0 },
 	{ .addr = CHARGING_ENABLE_CMD,
 	  .mask = CHARGING_ENABLE_CMD_BIT,
 	  .val = CHARGING_ENABLE_CMD_BIT },
