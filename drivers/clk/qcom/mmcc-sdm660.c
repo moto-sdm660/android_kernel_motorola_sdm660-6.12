@@ -2021,6 +2021,8 @@ static struct clk_branch csiphy_ahb2crif_clk = {
 	},
 };
 
+static struct clk_branch mnoc_ahb_clk;
+
 static struct clk_branch mdss_ahb_clk = {
 	.halt_reg = 0x2308,
 	.halt_check = BRANCH_HALT,
@@ -2031,7 +2033,7 @@ static struct clk_branch mdss_ahb_clk = {
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "mdss_ahb_clk",
-			.parent_hws = (const struct clk_hw *[]){ &ahb_clk_src.clkr.hw },
+			.parent_hws = (const struct clk_hw *[]){ &mnoc_ahb_clk.clkr.hw },
 			.flags = CLK_SET_RATE_PARENT,
 			.num_parents = 1,
 			.ops = &clk_branch2_ops,
