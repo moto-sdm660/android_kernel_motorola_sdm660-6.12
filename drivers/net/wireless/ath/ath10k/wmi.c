@@ -2496,7 +2496,7 @@ int ath10k_wmi_event_mgmt_tx_compl(struct ath10k *ar, struct sk_buff *skb)
 
 int ath10k_wmi_event_mgmt_tx_bundle_compl(struct ath10k *ar, struct sk_buff *skb)
 {
-	struct wmi_tlv_mgmt_tx_bundle_compl_ev_arg arg;
+	struct wmi_tlv_mgmt_tx_bundle_compl_ev_arg arg = {};
 	struct mgmt_tx_compl_params param;
 	u32 num_reports;
 	int i, ret;
@@ -2514,7 +2514,8 @@ int ath10k_wmi_event_mgmt_tx_bundle_compl(struct ath10k *ar, struct sk_buff *skb
 		param.desc_id = __le32_to_cpu(arg.desc_ids[i]);
 		param.status = __le32_to_cpu(arg.status[i]);
 
-		if (test_bit(WMI_SERVICE_TX_DATA_ACK_RSSI, ar->wmi.svc_map))
+		if (arg.ack_rssi &&
+		    test_bit(WMI_SERVICE_TX_DATA_ACK_RSSI, ar->wmi.svc_map))
 			param.ack_rssi = __le32_to_cpu(arg.ack_rssi[i]);
 		wmi_process_mgmt_tx_comp(ar, &param);
 	}

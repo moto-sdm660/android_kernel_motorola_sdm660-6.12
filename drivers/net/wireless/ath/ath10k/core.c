@@ -1314,6 +1314,14 @@ static int ath10k_core_fetch_board_data_api_1(struct ath10k *ar, int bd_ie_type)
 			ar->normal_mode_fw.board = fw;
 		}
 
+		if (IS_ERR(ar->normal_mode_fw.board) &&
+		    ar->hif.bus == ATH10K_BUS_SNOC) {
+			int ret = firmware_request_nowarn(&fw, "bdwlan_ibis_ipa.bin", ar->dev);
+
+			if (!ret)
+				ar->normal_mode_fw.board = fw;
+		}
+
 		if (IS_ERR(ar->normal_mode_fw.board))
 			return PTR_ERR(ar->normal_mode_fw.board);
 
@@ -2218,6 +2226,22 @@ static int ath10k_core_fetch_firmware_files(struct ath10k *ar)
 						       &ar->normal_mode_fw.fw_file);
 		if (!ret)
 			goto success;
+	}
+
+	/* WCN3990 SNOC firmware is loaded externally via QMI; only metadata IEs are needed */
+	if (ar->hif.bus == ATH10K_BUS_SNOC) {
+		struct ath10k_fw_file *fw_file = &ar->normal_mode_fw.fw_file;
+
+		fw_file->firmware = NULL;
+		ar->fw_api = 5;
+		__set_bit(ATH10K_FW_FEATURE_WOWLAN_SUPPORT, fw_file->fw_features);
+		__set_bit(ATH10K_FW_FEATURE_MGMT_TX_BY_REF, fw_file->fw_features);
+		__set_bit(ATH10K_FW_FEATURE_NON_BMI, fw_file->fw_features);
+		fw_file->wmi_op_version = ATH10K_FW_WMI_OP_VERSION_TLV;
+		fw_file->htt_op_version = ATH10K_FW_HTT_OP_VERSION_TLV;
+		ath10k_info(ar, "using built-in WCN3990 SNOC firmware metadata (api %d)\n",
+			    ar->fw_api);
+		return 0;
 	}
 
 	/* we end up here if we couldn't fetch any firmware */

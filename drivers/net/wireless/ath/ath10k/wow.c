@@ -582,8 +582,10 @@ int ath10k_wow_op_resume(struct ieee80211_hw *hw)
 	}
 
 	ret = ath10k_wow_wakeup(ar);
-	if (ret)
+	if (ret) {
 		ath10k_warn(ar, "failed to wakeup from wow: %d\n", ret);
+		goto exit;
+	}
 
 	ret = ath10k_wow_nlo_cleanup(ar);
 	if (ret)
@@ -594,6 +596,8 @@ exit:
 		switch (ar->state) {
 		case ATH10K_STATE_ON:
 			ar->state = ATH10K_STATE_RESTARTING;
+			ath10k_halt(ar);
+			ath10k_scan_finish(ar);
 			ret = 1;
 			break;
 		case ATH10K_STATE_OFF:

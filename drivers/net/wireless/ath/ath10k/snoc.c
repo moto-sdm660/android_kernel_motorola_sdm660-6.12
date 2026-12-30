@@ -3,6 +3,7 @@
  * Copyright (c) 2018 The Linux Foundation. All rights reserved.
  */
 
+#include <linux/miscdevice.h>
 #include <linux/bits.h>
 #include <linux/clk.h>
 #include <linux/io.h>
@@ -1716,6 +1717,25 @@ static const struct of_device_id ath10k_snoc_dt_match[] = {
 	{ }
 };
 MODULE_DEVICE_TABLE(of, ath10k_snoc_dt_match);
+
+/* The Android Wi-Fi HAL waits for /dev/wlan, which qcacld creates */
+static ssize_t wlan_node_write(struct file *file, const char __user *buf,
+			       size_t count, loff_t *ppos)
+{
+	return count;
+}
+
+static const struct file_operations wlan_node_fops = {
+	.owner = THIS_MODULE,
+	.write = wlan_node_write,
+};
+
+static struct miscdevice wlan_node = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "wlan",
+	.fops = &wlan_node_fops,
+};
+builtin_misc_device(wlan_node);
 
 static int ath10k_snoc_probe(struct platform_device *pdev)
 {

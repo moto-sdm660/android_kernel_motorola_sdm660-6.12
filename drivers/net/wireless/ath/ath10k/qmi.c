@@ -226,6 +226,7 @@ static int ath10k_qmi_msa_ready_send_sync_msg(struct ath10k_qmi *qmi)
 	if (resp.resp.result != QMI_RESULT_SUCCESS_V01) {
 		ath10k_err(ar, "msa ready request rejected: %d\n", resp.resp.error);
 		ret = -EINVAL;
+		goto out;
 	}
 
 	ath10k_dbg(ar, ATH10K_DBG_QMI, "qmi msa mem ready request completed\n");
@@ -261,6 +262,8 @@ static int ath10k_qmi_bdf_dnld_send_sync(struct ath10k_qmi *qmi)
 		req->seg_id_valid = 1;
 		req->data_valid = 1;
 		req->end_valid = 1;
+		req->bdf_type_valid = 1;
+		req->bdf_type = 0;
 
 		if (remaining > QMI_WLFW_MAX_DATA_SIZE_V01) {
 			req->data_len = QMI_WLFW_MAX_DATA_SIZE_V01;
@@ -299,7 +302,7 @@ static int ath10k_qmi_bdf_dnld_send_sync(struct ath10k_qmi *qmi)
 		 */
 		if (resp.resp.result != QMI_RESULT_SUCCESS_V01 &&
 		    !(req->end == 1 &&
-		      resp.resp.result == QMI_ERR_MALFORMED_MSG_V01)) {
+		      resp.resp.error == QMI_ERR_MALFORMED_MSG_V01)) {
 			ath10k_err(ar, "failed to download board data file: %d\n",
 				   resp.resp.error);
 			ret = -EINVAL;

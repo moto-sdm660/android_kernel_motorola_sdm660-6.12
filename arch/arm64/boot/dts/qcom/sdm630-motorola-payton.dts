@@ -133,52 +133,34 @@
 		qcom,ipa-napi-enable;
 	};
 
-	/*
-	 * WCN3990 WLAN, for the QTI icnss2 platform driver + qcacld-3.0
-	 * (msm-4.19 sdm630 values). Its copy engines DMA through the anoc2
-	 * SMMU: identity domain, the S1 bypass of the stock "bypass" mode.
-	 */
-	icnss: qcom,icnss@18800000 {
-		compatible = "qcom,icnss";
-		reg = <0x0 0x18800000 0x0 0x800000>,
-		      <0x0 0xb0000000 0x0 0x10000>;
-		reg-names = "membase", "smmu_iova_ipa";
+	/* WCN3990 WLAN, driven by ath10k_snoc */
+	wifi: wifi@18800000 {
+		compatible = "qcom,wcn3990-wifi";
+		reg = <0x0 0x18800000 0x0 0x800000>;
+		reg-names = "membase";
+		memory-region = <&wlan_msa_mem>;
+		clocks = <&rpmcc RPM_SMD_RF_CLK1_PIN>;
+		clock-names = "cxo_ref_clk_pin";
+		interrupts = <GIC_SPI 413 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 414 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 415 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 416 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 417 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 418 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 420 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 421 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 422 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 423 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 424 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 425 IRQ_TYPE_LEVEL_HIGH>;
 		iommus = <&anoc2_smmu 0x1a00>,
 			 <&anoc2_smmu 0x1a01>;
-		/* msm-4.19 held the anoc2 SMMU's AGGR2_NOC clock with WLAN up */
-		clocks = <&rpmcc RPM_SMD_RF_CLK1_PIN>,
-			 <&rpmcc RPM_SMD_AGGR2_NOC_CLK>;
-		clock-names = "cxo_ref_clk_pin", "aggre2_noc";
-		interrupts = <GIC_SPI 413 IRQ_TYPE_LEVEL_HIGH>,   /* CE0 */
-			     <GIC_SPI 414 IRQ_TYPE_LEVEL_HIGH>,   /* CE1 */
-			     <GIC_SPI 415 IRQ_TYPE_LEVEL_HIGH>,   /* CE2 */
-			     <GIC_SPI 416 IRQ_TYPE_LEVEL_HIGH>,   /* CE3 */
-			     <GIC_SPI 417 IRQ_TYPE_LEVEL_HIGH>,   /* CE4 */
-			     <GIC_SPI 418 IRQ_TYPE_LEVEL_HIGH>,   /* CE5 */
-			     <GIC_SPI 420 IRQ_TYPE_LEVEL_HIGH>,   /* CE6 */
-			     <GIC_SPI 421 IRQ_TYPE_LEVEL_HIGH>,   /* CE7 */
-			     <GIC_SPI 422 IRQ_TYPE_LEVEL_HIGH>,   /* CE8 */
-			     <GIC_SPI 423 IRQ_TYPE_LEVEL_HIGH>,   /* CE9 */
-			     <GIC_SPI 424 IRQ_TYPE_LEVEL_HIGH>,   /* CE10 */
-			     <GIC_SPI 425 IRQ_TYPE_LEVEL_HIGH>;   /* CE11 */
-		qcom,hyp_enabled;
-		vdd-cx-mx-supply = <&vreg_l5a_0p848>;
+		vdd-0.8-cx-mx-supply = <&vreg_l5a_0p848>;
 		vdd-1.8-xo-supply = <&vreg_l9a_1p8>;
 		vdd-1.3-rfa-supply = <&vreg_l6a_1p3>;
 		vdd-3.3-ch0-supply = <&vreg_l19a_3p3>;
-		qcom,vdd-cx-mx-config = <848000 848000>;
-		qcom,vdd-1.8-xo-config = <1804000 1896000>;
-		qcom,vdd-1.3-rfa-config = <1304000 1368000>;
-		qcom,vdd-3.3-ch0-config = <3312000 3400000>;
-		qcom,wlan-msa-memory = <0x100000>;
-		qcom,wlan-msa-fixed-region = <&wlan_msa_mem>;
-
-		qcom,smp2p_map_wlan_1_in {
-			interrupts-extended = <&smp2p_wlan_1_in 0 0>,
-					      <&smp2p_wlan_1_in 1 0>;
-			interrupt-names = "qcom,smp2p-force-fatal-error",
-					  "qcom,smp2p-early-crash-ind";
-		};
+		vdd-3.3-ch1-supply = <&vreg_l19a_3p3>;
+		qcom,snoc-host-cap-8bit-quirk;
 	};
 
 	/* WCN3990 Bluetooth power, for the msm-4.19 btpower driver (stock values) */
