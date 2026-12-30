@@ -290,12 +290,15 @@ static void msm_sensor_stop_stream(struct msm_sensor_ctrl_t *s_ctrl)
 
 	mutex_lock(s_ctrl->msm_sensor_mutex);
 	if (s_ctrl->sensor_state == MSM_SENSOR_POWER_UP) {
-		s_ctrl->sensor_i2c_client->i2c_func_tbl->i2c_write_table(
-			s_ctrl->sensor_i2c_client, &s_ctrl->stop_setting);
+		if (s_ctrl->sensor_i2c_client &&
+		    s_ctrl->sensor_i2c_client->i2c_func_tbl &&
+		    s_ctrl->sensor_i2c_client->i2c_func_tbl->i2c_write_table)
+			s_ctrl->sensor_i2c_client->i2c_func_tbl->i2c_write_table(
+				s_ctrl->sensor_i2c_client, &s_ctrl->stop_setting);
 		kfree(s_ctrl->stop_setting.reg_setting);
 		s_ctrl->stop_setting.reg_setting = NULL;
 
-		if (s_ctrl->func_tbl->sensor_power_down) {
+		if (s_ctrl->func_tbl && s_ctrl->func_tbl->sensor_power_down) {
 			if (s_ctrl->sensordata->misc_regulator)
 				msm_sensor_misc_regulator(s_ctrl, 0);
 
@@ -337,11 +340,19 @@ static long msm_sensor_subdev_ioctl(struct v4l2_subdev *sd,
 	switch (cmd) {
 	case VIDIOC_MSM_SENSOR_CFG:
 #ifdef CONFIG_COMPAT
-		if (is_compat_task())
+		if (is_compat_task()) {
+			if (!s_ctrl->func_tbl ||
+			    !s_ctrl->func_tbl->sensor_config32)
+				return -EINVAL;
 			rc = s_ctrl->func_tbl->sensor_config32(s_ctrl, argp);
-		else
+		} else
 #endif
+		{
+			if (!s_ctrl->func_tbl ||
+			    !s_ctrl->func_tbl->sensor_config)
+				return -EINVAL;
 			rc = s_ctrl->func_tbl->sensor_config(s_ctrl, argp);
+		}
 		return rc;
 	case VIDIOC_MSM_SENSOR_GET_AF_STATUS:
 		return msm_sensor_get_af_status(s_ctrl, argp);

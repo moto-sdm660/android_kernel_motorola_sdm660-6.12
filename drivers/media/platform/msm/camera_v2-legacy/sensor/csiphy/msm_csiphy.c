@@ -1298,6 +1298,21 @@ static int msm_csiphy_release(struct csiphy_device *csiphy_dev, void *arg)
 		return -EINVAL;
 	}
 
+	if (!csiphy_dev->base || !csiphy_dev->ctrl_reg) {
+		pr_err("%s:%d failed: base %pK ctrl_reg %pK\n", __func__,
+			__LINE__, csiphy_dev->base, csiphy_dev->ctrl_reg);
+		return -EINVAL;
+	}
+
+	if (csiphy_dev->ref_count == 1 &&
+		csiphy_dev->csiphy_3phase != CSI_3PHASE_HW &&
+		csiphy_dev->hw_version >= CSIPHY_VERSION_V30 &&
+		!csi_lane_params) {
+		pr_err("%s:%d failed: csi_lane_params %pK\n", __func__,
+			__LINE__, csi_lane_params);
+		return -EINVAL;
+	}
+
 	if (--csiphy_dev->ref_count) {
 		CDBG("%s csiphy refcount = %d\n", __func__,
 			csiphy_dev->ref_count);
@@ -1414,6 +1429,21 @@ static int msm_csiphy_release(struct csiphy_device *csiphy_dev, void *arg)
 	if (csiphy_dev->csiphy_state != CSIPHY_POWER_UP) {
 		pr_err("%s: csiphy invalid state %d\n", __func__,
 			csiphy_dev->csiphy_state);
+		return -EINVAL;
+	}
+
+	if (!csiphy_dev->base || !csiphy_dev->ctrl_reg) {
+		pr_err("%s:%d failed: base %pK ctrl_reg %pK\n", __func__,
+			__LINE__, csiphy_dev->base, csiphy_dev->ctrl_reg);
+		return -EINVAL;
+	}
+
+	if (csiphy_dev->ref_count == 1 &&
+		csiphy_dev->csiphy_3phase != CSI_3PHASE_HW &&
+		csiphy_dev->hw_version >= CSIPHY_VERSION_V30 &&
+		!csi_lane_params) {
+		pr_err("%s:%d failed: csi_lane_params %pK\n", __func__,
+			__LINE__, csi_lane_params);
 		return -EINVAL;
 	}
 
