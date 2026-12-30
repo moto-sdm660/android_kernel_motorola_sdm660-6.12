@@ -86,6 +86,8 @@ struct dwc3_qcom {
 	struct notifier_block	host_nb;
 
 	enum usb_dr_mode	mode;
+	/* serialises the VBUS override with the clocks going off and on */
+	spinlock_t		vbus_lock;
 	bool			is_suspended;
 	bool			pm_suspended;
 	bool			select_utmi_clk;
@@ -132,14 +134,30 @@ static void dwc3_qcom_vbus_override_enable(struct dwc3_qcom *qcom, bool enable)
 	}
 }
 
+/*
+ * The cable IRQ can be the one that wakes the system: its thread then runs
+ * before dwc3_qcom_pm_resume() has turned the clocks on, and an unclocked
+ * access resets the SoC. Only note the mode, resume applies it.
+ */
+static void dwc3_qcom_set_mode(struct dwc3_qcom *qcom, enum usb_dr_mode mode)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&qcom->vbus_lock, flags);
+	qcom->mode = mode;
+	if (!qcom->is_suspended)
+		dwc3_qcom_vbus_override_enable(qcom, mode != USB_DR_MODE_HOST);
+	spin_unlock_irqrestore(&qcom->vbus_lock, flags);
+}
+
 static int dwc3_qcom_vbus_notifier(struct notifier_block *nb,
 				   unsigned long event, void *ptr)
 {
 	struct dwc3_qcom *qcom = container_of(nb, struct dwc3_qcom, vbus_nb);
 
 	/* enable vbus override for device mode */
-	dwc3_qcom_vbus_override_enable(qcom, event);
-	qcom->mode = event ? USB_DR_MODE_PERIPHERAL : USB_DR_MODE_HOST;
+	dwc3_qcom_set_mode(qcom, event ? USB_DR_MODE_PERIPHERAL :
+					 USB_DR_MODE_HOST);
 
 	return NOTIFY_DONE;
 }
@@ -150,8 +168,8 @@ static int dwc3_qcom_host_notifier(struct notifier_block *nb,
 	struct dwc3_qcom *qcom = container_of(nb, struct dwc3_qcom, host_nb);
 
 	/* disable vbus override in host mode */
-	dwc3_qcom_vbus_override_enable(qcom, !event);
-	qcom->mode = event ? USB_DR_MODE_HOST : USB_DR_MODE_PERIPHERAL;
+	dwc3_qcom_set_mode(qcom, event ? USB_DR_MODE_HOST :
+					 USB_DR_MODE_PERIPHERAL);
 
 	return NOTIFY_DONE;
 }
@@ -426,6 +444,7 @@ static void dwc3_qcom_enable_interrupts(struct dwc3_qcom *qcom)
 
 static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
 {
+	unsigned long flags;
 	u32 val;
 	int i, ret;
 
@@ -437,6 +456,10 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
 		if (!(val & PWR_EVNT_LPM_IN_L2_MASK))
 			dev_err(qcom->dev, "port-%d HS-PHY not in L2\n", i + 1);
 	}
+
+	spin_lock_irqsave(&qcom->vbus_lock, flags);
+	qcom->is_suspended = true;
+	spin_unlock_irqrestore(&qcom->vbus_lock, flags);
 
 	for (i = qcom->num_clocks - 1; i >= 0; i--)
 		clk_disable_unprepare(qcom->clks[i]);
@@ -455,8 +478,6 @@ static int dwc3_qcom_suspend(struct dwc3_qcom *qcom, bool wakeup)
 		dwc3_qcom_enable_interrupts(qcom);
 	}
 
-	qcom->is_suspended = true;
-
 	return 0;
 }
 
@@ -464,6 +485,7 @@ static void dwc3_qcom_select_utmi_clk(struct dwc3_qcom *qcom);
 
 static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 {
+	unsigned long flags;
 	int ret;
 	int i;
 
@@ -508,10 +530,13 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom, bool wakeup)
 	 * sees a session after the first system suspend. With one, the mode
 	 * follows the last VBUS event: put the override back the same way.
 	 */
+	spin_lock_irqsave(&qcom->vbus_lock, flags);
 	if (qcom->mode != USB_DR_MODE_HOST)
 		dwc3_qcom_vbus_override_enable(qcom, true);
-
+	else if (qcom->edev)
+		dwc3_qcom_vbus_override_enable(qcom, false);
 	qcom->is_suspended = false;
+	spin_unlock_irqrestore(&qcom->vbus_lock, flags);
 
 	return 0;
 }
@@ -765,6 +790,7 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	platform_set_drvdata(pdev, qcom);
+	spin_lock_init(&qcom->vbus_lock);
 	qcom->dev = &pdev->dev;
 
 	qcom->resets = devm_reset_control_array_get_optional_exclusive(dev);
