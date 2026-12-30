@@ -2080,11 +2080,6 @@ void ipa_debugfs_init(void)
 
 	debugfs_create_u32("hw_type", read_only_mode,
 			dent, &ipa_ctx->ipa_hw_type);
-	file = NULL; /* 6.1: returns void */
-	if (!file) {
-		IPAERR("could not create hw_type file\n");
-		goto fail;
-	}
 
 
 	dfile_gen_reg = debugfs_create_file("gen_reg", read_only_mode, dent,
@@ -2249,29 +2244,14 @@ void ipa_debugfs_init(void)
 
 	debugfs_create_u32("enable_clock_scaling", read_write_mode,
 		dent, &ipa_ctx->enable_clock_scaling);
-	file = NULL; /* 6.1: returns void */
-	if (!file) {
-		IPAERR("could not create enable_clock_scaling file\n");
-		goto fail;
-	}
 
 	debugfs_create_u32("clock_scaling_bw_threshold_nominal_mbps",
 		read_write_mode, dent,
 		&ipa_ctx->ctrl->clock_scaling_bw_threshold_nominal);
-	file = NULL; /* 6.1: returns void */
-	if (!file) {
-		IPAERR("could not create bw_threshold_nominal_mbps\n");
-		goto fail;
-	}
 
 	debugfs_create_u32("clock_scaling_bw_threshold_turbo_mbps",
 		read_write_mode, dent,
 		&ipa_ctx->ctrl->clock_scaling_bw_threshold_turbo);
-	file = NULL; /* 6.1: returns void */
-	if (!file) {
-		IPAERR("could not create bw_threshold_turbo_mbps\n");
-		goto fail;
-	}
 
 	file = debugfs_create_file("enable_low_prio_print", write_only_mode,
 		dent, NULL, &ipa_ipc_low_ops);
