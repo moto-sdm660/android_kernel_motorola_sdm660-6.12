@@ -195,25 +195,17 @@ inline int msm_jpeg_q_in_buf(struct msm_jpeg_q *q_p,
 
 inline int msm_jpeg_q_wait(struct msm_jpeg_q *q_p)
 {
-	long tm = MAX_SCHEDULE_TIMEOUT; /* 500ms */
-	int rc;
+	int rc = 0;
 
 	JPEG_DBG("%s:%d] %s wait\n", __func__, __LINE__, q_p->name);
-	rc = wait_event_timeout(q_p->wait,
-		(!list_empty_careful(&q_p->q) || q_p->unblck),
-		msecs_to_jiffies(tm));
+	wait_event(q_p->wait,
+		(!list_empty_careful(&q_p->q) || q_p->unblck));
 	JPEG_DBG("%s:%d] %s wait done\n", __func__, __LINE__, q_p->name);
-	if (list_empty_careful(&q_p->q)) {
-		if (rc == 0) {
-			rc = -ETIMEDOUT;
-			JPEG_PR_ERR("%s:%d] %s timeout\n", __func__, __LINE__,
-				q_p->name);
-		} else if (q_p->unblck) {
-			JPEG_DBG("%s:%d] %s unblock is true\n", __func__,
-				__LINE__, q_p->name);
-			q_p->unblck = 0;
-			rc = -ECANCELED;
-		}
+	if (list_empty_careful(&q_p->q) && q_p->unblck) {
+		JPEG_DBG("%s:%d] %s unblock is true\n", __func__,
+			__LINE__, q_p->name);
+		q_p->unblck = 0;
+		rc = -ECANCELED;
 	}
 	return rc;
 }
