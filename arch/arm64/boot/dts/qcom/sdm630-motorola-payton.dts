@@ -1048,7 +1048,7 @@ soc {
 		interrupt-names = "kgsl_3d0_irq";
 
 		qcom,chipid = <0x05000800>;
-		qcom,idle-timeout = <80>;
+		qcom,idle-timeout = <120>;
 		qcom,highest-bank-bit = <14>;
 		qcom,snapshot-size = <1048576>;
 		qcom,gpu-quirk-dp2clockgating-disable;
