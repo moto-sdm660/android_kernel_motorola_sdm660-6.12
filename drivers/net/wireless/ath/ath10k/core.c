@@ -7,6 +7,7 @@
  */
 
 #include <linux/export.h>
+#include <linux/etherdevice.h>
 #include <linux/module.h>
 #include <linux/firmware.h>
 #include <linux/of.h>
@@ -3369,6 +3370,17 @@ EXPORT_SYMBOL(ath10k_core_stop);
  * necessary to load the firmware (and tear it down immediately since start
  * hook will try to init it again) before registering
  */
+/* The Motorola bootloader hands over the factory address on the command line */
+static u8 ath10k_boot_mac[ETH_ALEN];
+
+static int __init ath10k_boot_mac_setup(char *str)
+{
+	if (!mac_pton(str, ath10k_boot_mac))
+		eth_zero_addr(ath10k_boot_mac);
+	return 1;
+}
+__setup("androidboot.wifimacaddr=", ath10k_boot_mac_setup);
+
 static int ath10k_core_probe_fw(struct ath10k *ar)
 {
 	struct bmi_target_info target_info;
@@ -3471,7 +3483,9 @@ static int ath10k_core_probe_fw(struct ath10k *ar)
 		ath10k_debug_print_board_info(ar);
 	}
 
-	device_get_mac_address(ar->dev, ar->mac_addr);
+	if (device_get_mac_address(ar->dev, ar->mac_addr) &&
+	    is_valid_ether_addr(ath10k_boot_mac))
+		ether_addr_copy(ar->mac_addr, ath10k_boot_mac);
 
 	ret = ath10k_core_init_firmware_features(ar);
 	if (ret) {
