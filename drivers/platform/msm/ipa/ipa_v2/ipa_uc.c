@@ -730,7 +730,7 @@ int ipa_uc_reset_pipe(enum ipa_client_type ipa_client)
 
 	ep_idx = ipa2_get_ep_mapping(ipa_client);
 	if (ep_idx == -1) {
-		IPAERR("Invalid IPA client\n");
+		IPADBG("Invalid IPA client\n");
 		return 0;
 	}
 
@@ -792,7 +792,7 @@ int ipa_uc_monitor_holb(enum ipa_client_type ipa_client, bool enable)
 
 	ep_idx = ipa2_get_ep_mapping(ipa_client);
 	if (ep_idx == -1) {
-		IPAERR("Invalid IPA client\n");
+		IPADBG("Invalid IPA client\n");
 		return 0;
 	}
 

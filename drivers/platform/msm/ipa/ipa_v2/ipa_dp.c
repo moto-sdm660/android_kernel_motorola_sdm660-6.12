@@ -954,7 +954,7 @@ void ipa_sps_irq_control_all(bool enable)
 		}
 		ep = &ipa_ctx->ep[ipa_ep_idx];
 		if (!ep->valid) {
-			IPAERR("EP (%d) not allocated.\n", ipa_ep_idx);
+			IPADBG("EP (%d) not allocated.\n", ipa_ep_idx);
 			continue;
 		}
 		ipa_sps_irq_control(ep->sys, enable);
