@@ -2528,6 +2528,11 @@ static void rmnet_ipa_get_network_stats_and_update(void)
 	struct ipa_msg_meta msg_meta;
 	int rc;
 
+	if (!ipa_rmnet_ctx.metered_mux_id) {
+		IPAWANDBG("No metered mux ID configured, skip stats query\n");
+		return;
+	}
+
 	resp = kzalloc(sizeof(struct ipa_get_apn_data_stats_resp_msg_v01),
 		       GFP_KERNEL);
 	if (!resp) {
