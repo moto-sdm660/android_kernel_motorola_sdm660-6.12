@@ -1047,7 +1047,7 @@ struct hfi_cmd_session_set_property_packet {
 	u32 packet_type;
 	u32 session_id;
 	u32 num_properties;
-	u32 rg_property_data[0];
+	u32 rg_property_data[];
 };
 
 struct hfi_cmd_session_set_buffers_packet {
@@ -1147,7 +1147,7 @@ struct hfi_msg_sys_debug_packet {
 	u32 msg_size;
 	u32 time_stamp_hi;
 	u32 time_stamp_lo;
-	u8 rg_msg_data[1];
+	u8 rg_msg_data[];
 };
 
 struct hfi_msg_sys_coverage_packet {
@@ -1156,7 +1156,7 @@ struct hfi_msg_sys_coverage_packet {
 	u32 msg_size;
 	u32 time_stamp_hi;
 	u32 time_stamp_lo;
-	u8 rg_msg_data[1];
+	u8 rg_msg_data[];
 };
 
 enum HFI_VENUS_QTBL_STATUS {

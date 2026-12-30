@@ -374,7 +374,7 @@ struct hfi_hybrid_hierp {
 struct hfi_uncompressed_plane_actual_constraints_info {
 	u32 buffer_type;
 	u32 num_planes;
-	struct hfi_uncompressed_plane_constraints rg_plane_format[1];
+	struct hfi_uncompressed_plane_constraints rg_plane_format[];
 };
 
 #define HFI_CMD_SYS_OX_START		\

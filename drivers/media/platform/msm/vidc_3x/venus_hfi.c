@@ -3312,9 +3312,9 @@ static void __flush_debug_queue(struct venus_hfi_device *device, u8 *packet)
 
 #define SKIP_INVALID_PKT(pkt_size, payload_size, pkt_hdr_size) ({ \
 		if (pkt_size < pkt_hdr_size || \
+			pkt_size > VIDC_IFACEQ_VAR_HUGE_PKT_SIZE || \
 			payload_size < MIN_PAYLOAD_SIZE || \
-			payload_size > \
-			(pkt_size - pkt_hdr_size + sizeof(u8))) { \
+			payload_size > (pkt_size - pkt_hdr_size)) { \
 			dprintk(VIDC_ERR, \
 				"%s: invalid msg size - %d\n", \
 				__func__, pkt->msg_size); \
