@@ -9,6 +9,7 @@
 #include <linux/bitops.h>
 #include <linux/err.h>
 #include <linux/platform_device.h>
+#include <linux/pm.h>
 #include <linux/property.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -2842,13 +2843,16 @@ static void sdm630_clock_override(void)
 	mmcc_660_desc.clks[MDSS_PCLK1_CLK] = NULL;
 }
 
+static struct clk_hw * const mmcc_660_keep[] = {
+	&mnoc_ahb_clk.clkr.hw,
+	&bimc_smmu_ahb_clk.clkr.hw,
+	&bimc_smmu_axi_clk.clkr.hw,
+};
+
+static struct clk *mmcc_660_keep_clks[ARRAY_SIZE(mmcc_660_keep)];
+
 static int mmcc_660_probe(struct platform_device *pdev)
 {
-	struct clk_hw *keep[] = {
-		&mnoc_ahb_clk.clkr.hw,
-		&bimc_smmu_ahb_clk.clkr.hw,
-		&bimc_smmu_axi_clk.clkr.hw,
-	};
 	struct regmap *regmap;
 	bool is_sdm630;
 	int ret, i;
@@ -2878,23 +2882,57 @@ static int mmcc_660_probe(struct platform_device *pdev)
 	 * MMSS SMMUs through the two bimc_smmu clocks. The msm-4.19 camera
 	 * blocks vote them off whenever they power down (every failed sensor
 	 * probe) and nothing else holds them: the SoC hangs on the next MDSS
-	 * access. Keep one reference for good.
+	 * access. Keep one reference while the system is awake.
 	 */
-	for (i = 0; i < ARRAY_SIZE(keep); i++) {
-		struct clk *clk = devm_clk_hw_get_clk(&pdev->dev, keep[i], NULL);
+	for (i = 0; i < ARRAY_SIZE(mmcc_660_keep); i++) {
+		struct clk *clk = devm_clk_hw_get_clk(&pdev->dev,
+						      mmcc_660_keep[i], NULL);
 
-		if (!IS_ERR(clk))
-			clk_prepare_enable(clk);
+		if (!IS_ERR(clk) && !clk_prepare_enable(clk))
+			mmcc_660_keep_clks[i] = clk;
 	}
 
 	return 0;
 }
+
+/*
+ * Those references run from the XO, and hold its vote in the RPM's sleep set.
+ * Every user is suspended by the noirq phase and resumes after it, so drop
+ * them there or the SoC never reaches XO shutdown.
+ */
+static int mmcc_660_suspend_noirq(struct device *dev)
+{
+	int i;
+
+	for (i = ARRAY_SIZE(mmcc_660_keep_clks) - 1; i >= 0; i--)
+		clk_disable_unprepare(mmcc_660_keep_clks[i]);
+
+	return 0;
+}
+
+static int mmcc_660_resume_noirq(struct device *dev)
+{
+	int i, ret;
+
+	for (i = 0; i < ARRAY_SIZE(mmcc_660_keep_clks); i++) {
+		ret = clk_prepare_enable(mmcc_660_keep_clks[i]);
+		if (ret)
+			dev_err(dev, "failed to turn clock %d on: %d\n", i, ret);
+	}
+
+	return 0;
+}
+
+static const struct dev_pm_ops mmcc_660_pm_ops = {
+	NOIRQ_SYSTEM_SLEEP_PM_OPS(mmcc_660_suspend_noirq, mmcc_660_resume_noirq)
+};
 
 static struct platform_driver mmcc_660_driver = {
 	.probe		= mmcc_660_probe,
 	.driver		= {
 		.name	= "mmcc-sdm660",
 		.of_match_table = mmcc_660_match_table,
+		.pm	= pm_sleep_ptr(&mmcc_660_pm_ops),
 	},
 };
 module_platform_driver(mmcc_660_driver);
