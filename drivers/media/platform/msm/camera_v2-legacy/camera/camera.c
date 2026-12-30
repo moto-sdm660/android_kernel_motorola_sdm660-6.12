@@ -492,11 +492,11 @@ static long camera_v4l2_vidioc_private_ioctl(struct file *filep, void *fh,
 	struct msm_camera_private_ioctl_arg *k_ioctl = arg;
 	long rc = -EINVAL;
 
-	if (WARN_ON(!k_ioctl || !pvdev))
-		return -EIO;
-
 	if (cmd != VIDIOC_MSM_CAMERA_PRIVATE_IOCTL_CMD)
 		return -EINVAL;
+
+	if (!k_ioctl || !pvdev)
+		return -EIO;
 
 	switch (k_ioctl->id) {
 	case MSM_CAMERA_PRIV_IOCTL_ID_RETURN_BUF: {
