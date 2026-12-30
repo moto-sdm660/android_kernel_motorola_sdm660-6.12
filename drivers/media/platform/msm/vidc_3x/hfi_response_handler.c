@@ -1192,8 +1192,9 @@ static void hfi_process_sess_get_prop_dec_entropy(
 {
 	u32 req_bytes, hfi_entropy;
 
-	req_bytes = prop->size - sizeof(
-			struct hfi_msg_session_property_info_packet);
+	req_bytes = prop->size -
+		(sizeof(struct hfi_msg_session_property_info_packet) +
+		 sizeof(u32));
 
 	if (!req_bytes || req_bytes % sizeof(hfi_entropy)) {
 		dprintk(VIDC_ERR, "%s: bad packet: %d\n", __func__, req_bytes);
@@ -1221,8 +1222,9 @@ static void hfi_process_sess_get_prop_profile_level(
 			prop);
 		return;
 	}
-	req_bytes = prop->size - sizeof(
-			struct hfi_msg_session_property_info_packet);
+	req_bytes = prop->size -
+		(sizeof(struct hfi_msg_session_property_info_packet) +
+		 sizeof(u32));
 
 	if (!req_bytes || req_bytes % sizeof(struct hfi_profile_level)) {
 		dprintk(VIDC_ERR,
@@ -1254,8 +1256,9 @@ static void hfi_process_sess_get_prop_buf_req(
 		return;
 	}
 
-	req_bytes = prop->size - sizeof(
-			struct hfi_msg_session_property_info_packet);
+	req_bytes = prop->size -
+		(sizeof(struct hfi_msg_session_property_info_packet) +
+		 sizeof(u32));
 	if (!req_bytes || req_bytes % sizeof(struct hfi_buffer_requirements) ||
 		!prop->rg_property_data[1]) {
 		dprintk(VIDC_ERR,
@@ -1373,7 +1376,8 @@ static int hfi_process_session_prop_info(u32 device_id,
 	dprintk(VIDC_DBG, "Received SESSION_PROPERTY_INFO[%#x]\n",
 			pkt->session_id);
 
-	if (pkt->size < sizeof(struct hfi_msg_session_property_info_packet)) {
+	if (pkt->size < sizeof(struct hfi_msg_session_property_info_packet) +
+			sizeof(u32)) {
 		dprintk(VIDC_ERR,
 				"hal_process_session_prop_info: bad_pkt_size\n");
 		return -E2BIG;
@@ -1953,7 +1957,7 @@ static void hfi_process_sys_get_prop_image_version(
 	u8 *str_image_version;
 	int req_bytes;
 
-	req_bytes = pkt->size - sizeof(*pkt);
+	req_bytes = pkt->size - (sizeof(*pkt) + sizeof(u32));
 	if (req_bytes < version_string_size ||
 			!pkt->rg_property_data[1] ||
 			pkt->num_properties > 1) {
@@ -1993,7 +1997,7 @@ static int hfi_process_sys_property_info(u32 device_id,
 	if (!pkt) {
 		dprintk(VIDC_ERR, "%s: invalid param\n", __func__);
 		return -EINVAL;
-	} else if (pkt->size < sizeof(*pkt)) {
+	} else if (pkt->size < sizeof(*pkt) + sizeof(u32)) {
 		dprintk(VIDC_ERR,
 				"%s: bad_pkt_size\n", __func__);
 		return -E2BIG;

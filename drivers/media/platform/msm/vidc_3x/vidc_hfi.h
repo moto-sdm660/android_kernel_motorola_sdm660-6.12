@@ -607,7 +607,7 @@ struct hfi_msg_sys_property_info_packet {
 	u32 size;
 	u32 packet_type;
 	u32 num_properties;
-	u32 rg_property_data[1];
+	u32 rg_property_data[];
 };
 
 struct hfi_msg_session_load_resources_done_packet {
@@ -749,7 +749,7 @@ struct hfi_msg_session_property_info_packet {
 	u32 packet_type;
 	u32 session_id;
 	u32 num_properties;
-	u32 rg_property_data[1];
+	u32 rg_property_data[];
 };
 
 struct hfi_msg_session_release_resources_done_packet {
