@@ -1125,7 +1125,7 @@ uint32_t msm_camera_update_bus_vector(enum cam_bus_client id,
 		return -EINVAL;
 	}
 
-	if (vector_index < 0 || vector_index > g_cv[id].num_usecases) {
+	if (vector_index < 0 || vector_index >= g_cv[id].num_usecases) {
 		pr_err("Invalid params");
 		return -EINVAL;
 	}

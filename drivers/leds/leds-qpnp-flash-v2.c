@@ -3219,6 +3219,9 @@ static int qpnp_flash_led_probe(struct platform_device *pdev)
 		}
 	}
 
+	/* Before the interrupts and the sysfs files that use it */
+	dev_set_drvdata(&pdev->dev, led);
+
 	rc = qpnp_flash_led_register_interrupts(led);
 	if (rc < 0)
 		goto error_switch_register;
@@ -3246,8 +3249,6 @@ static int qpnp_flash_led_probe(struct platform_device *pdev)
 		pr_err("Failed to register flash_led_prepare, rc=%d\n", rc);
 		goto sysfs_fail;
 	}
-
-	dev_set_drvdata(&pdev->dev, led);
 
 	return 0;
 
