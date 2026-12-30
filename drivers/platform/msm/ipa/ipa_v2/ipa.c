@@ -303,11 +303,15 @@ static int ipa2_clean_modem_rule(void)
 static int ipa2_active_clients_panic_notifier(struct notifier_block *this,
 		unsigned long event, void *ptr)
 {
-	ipa_active_clients_lock();
+	unsigned long flags;
+
+	/* Atomic context, and a stopped CPU may hold the lock: never wait */
+	if (!spin_trylock_irqsave(&ipa_ctx->ipa_active_clients.spinlock, flags))
+		return NOTIFY_DONE;
 	ipa2_active_clients_log_print_table(active_clients_table_buf,
 			IPA2_ACTIVE_CLIENTS_TABLE_BUF_SIZE);
+	spin_unlock_irqrestore(&ipa_ctx->ipa_active_clients.spinlock, flags);
 	IPAERR("%s", active_clients_table_buf);
-	ipa_active_clients_unlock();
 
 	return NOTIFY_DONE;
 }
