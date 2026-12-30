@@ -261,7 +261,7 @@ static int ipa_check_qmi_response(int rc,
 	    ipa_rmnet_ctx.ipa_rmnet_ssr) {
 		IPAWANERR(
 		"Got bad response %d from request id %d (error %d)\n",
-		req_id, result, error);
+		result, req_id, error);
 		return result;
 	}
 	IPAWANDBG_LOW("Received %s successfully\n", resp_type);
