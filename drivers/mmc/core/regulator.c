@@ -156,8 +156,11 @@ static int mmc_regulator_set_voltage_if_supported(struct regulator *regulator,
 	if (current_uV == target_uV)
 		return 1;
 
-	return regulator_set_voltage_triplet(regulator, min_uV, target_uV,
-					     max_uV);
+	if (regulator_is_supported_voltage(regulator, target_uV, max_uV))
+		return regulator_set_voltage_triplet(regulator, min_uV,
+						     target_uV, max_uV);
+
+	return regulator_set_voltage(regulator, min_uV, max_uV);
 }
 
 /**
