@@ -1755,6 +1755,7 @@ soc {
 	watchdog@17817000 {
 		compatible = "qcom,kpss-wdt";
 		reg = <0x17817000 0x1000>;
+		interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>;
 		clocks = <&sleep_clk>;
 		timeout-sec = <30>;
 	};
