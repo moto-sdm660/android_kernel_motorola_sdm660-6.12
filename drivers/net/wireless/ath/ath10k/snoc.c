@@ -477,6 +477,9 @@ static void ath10k_snoc_write32(struct ath10k *ar, u32 offset, u32 value)
 {
 	struct ath10k_snoc *ar_snoc = ath10k_snoc_priv(ar);
 
+	if (test_bit(ATH10K_SNOC_FLAG_MODEM_OFF, &ar_snoc->flags))
+		return;
+
 	iowrite32(value, ar_snoc->mem + offset);
 }
 
@@ -484,6 +487,9 @@ static u32 ath10k_snoc_read32(struct ath10k *ar, u32 offset)
 {
 	struct ath10k_snoc *ar_snoc = ath10k_snoc_priv(ar);
 	u32 val;
+
+	if (test_bit(ATH10K_SNOC_FLAG_MODEM_OFF, &ar_snoc->flags))
+		return 0;
 
 	val = ioread32(ar_snoc->mem + offset);
 
@@ -1493,6 +1499,36 @@ void ath10k_snoc_fw_crashed_dump(struct ath10k *ar)
 	mutex_unlock(&ar->dump_mutex);
 }
 
+/*
+ * The WLAN block hangs off the modem: a register access after the modem is
+ * powered off is never answered and takes the CPU with it. Stop them all
+ * before that happens.
+ */
+static void ath10k_snoc_modem_off(struct ath10k *ar)
+{
+	struct ath10k_snoc *ar_snoc = ath10k_snoc_priv(ar);
+	struct ath10k_ce *ce = ath10k_ce_priv(ar);
+
+	if (test_bit(ATH10K_SNOC_FLAG_MODEM_OFF, &ar_snoc->flags))
+		return;
+
+	ath10k_snoc_irq_disable(ar);
+	set_bit(ATH10K_SNOC_FLAG_MODEM_OFF, &ar_snoc->flags);
+
+	/* Let the accesses that did not see the flag finish */
+	spin_lock_bh(&ce->ce_lock);
+	spin_unlock_bh(&ce->ce_lock);
+	synchronize_net();
+}
+
+static void ath10k_snoc_modem_on(struct ath10k *ar)
+{
+	struct ath10k_snoc *ar_snoc = ath10k_snoc_priv(ar);
+
+	if (test_and_clear_bit(ATH10K_SNOC_FLAG_MODEM_OFF, &ar_snoc->flags))
+		ath10k_snoc_irq_enable(ar);
+}
+
 static int ath10k_snoc_modem_notify(struct notifier_block *nb, unsigned long action,
 				    void *data)
 {
@@ -1503,6 +1539,7 @@ static int ath10k_snoc_modem_notify(struct notifier_block *nb, unsigned long act
 	switch (action) {
 	case QCOM_SSR_BEFORE_POWERUP:
 		ath10k_dbg(ar, ATH10K_DBG_SNOC, "received modem starting event\n");
+		ath10k_snoc_modem_on(ar);
 		clear_bit(ATH10K_SNOC_FLAG_MODEM_STOPPED, &ar_snoc->flags);
 		break;
 
@@ -1517,6 +1554,7 @@ static int ath10k_snoc_modem_notify(struct notifier_block *nb, unsigned long act
 			set_bit(ATH10K_SNOC_FLAG_MODEM_STOPPED, &ar_snoc->flags);
 		else
 			clear_bit(ATH10K_SNOC_FLAG_MODEM_STOPPED, &ar_snoc->flags);
+		ath10k_snoc_modem_off(ar);
 		break;
 
 	case QCOM_SSR_AFTER_SHUTDOWN:
