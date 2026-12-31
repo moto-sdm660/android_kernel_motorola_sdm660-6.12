@@ -5,6 +5,7 @@
 
 #include <linux/sched/clock.h>
 #include <linux/clk.h>
+#include <linux/interconnect.h>
 #include <linux/compat.h>
 #include <linux/device.h>
 #include <linux/dmapool.h>
@@ -189,11 +190,16 @@ static DECLARE_DELAYED_WORK(ipa_sps_release_resource_work,
 
 static struct ipa_plat_drv_res ipa_res = {0, };
 
+/* The nominal vote of msm-4.19 (ipa_nominal_perf_vectors_v2_0) */
+#define IPA_ICC_AVG_BW	MBps_to_icc(100)
+#define IPA_ICC_PEAK_BW	MBps_to_icc(1300)
+
 static struct msm_bus_scale_pdata *bus_scale_table;
 
 static struct clk *ipa_clk_src;
 static struct clk *ipa_clk;
 static struct clk *smmu_clk;
+static struct icc_path *ipa_icc_path;
 static struct clk *sys_noc_ipa_axi_clk;
 static struct clk *ipa_cnoc_clk;
 static struct clk *ipa_inactivity_clk;
@@ -2974,6 +2980,12 @@ static const struct file_operations ipa_drv_fops = {
 
 static int ipa_get_clks(struct device *dev)
 {
+	/* NULL without an interconnects property */
+	ipa_icc_path = devm_of_icc_get(dev, NULL);
+	if (IS_ERR(ipa_icc_path))
+		return dev_err_probe(dev, PTR_ERR(ipa_icc_path),
+				     "failed to get the memory path\n");
+
 	ipa_clk = clk_get(dev, "core_clk");
 	if (IS_ERR(ipa_clk)) {
 		if (ipa_clk != ERR_PTR(-EPROBE_DEFER))
@@ -2995,11 +3007,6 @@ static int ipa_get_clks(struct device *dev)
 			clk_set_rate(smmu_clk, rate);
 		}
 	} else {
-		/*
-		 * Without the SMMU, still keep the aggre2 NoC the IPA sits
-		 * behind clocked when DT names it (msm-4.19 got it through
-		 * the SMMU path): nothing else votes for it on 6.1.
-		 */
 		smmu_clk = clk_get(dev, "smmu_clk");
 		if (IS_ERR(smmu_clk)) {
 			if (smmu_clk == ERR_PTR(-EPROBE_DEFER))
@@ -3146,6 +3153,10 @@ void ipa_enable_clks(void)
 {
 	IPADBG("enabling IPA clocks and bus voting\n");
 
+	/* The NoC has to run before the first register access */
+	if (icc_set_bw(ipa_icc_path, IPA_ICC_AVG_BW, IPA_ICC_PEAK_BW))
+		WARN_ON(1);
+
 	ipa_ctx->ctrl->ipa_enable_clks();
 
 	if (ipa_ctx->ipa_hw_mode != IPA_HW_MODE_VIRTUAL)
@@ -3210,6 +3221,9 @@ void ipa_disable_clks(void)
 		if (msm_bus_scale_client_update_request(ipa_ctx->ipa_bus_hdl,
 		    0))
 			WARN_ON(1);
+
+	if (icc_set_bw(ipa_icc_path, 0, 0))
+		WARN_ON(1);
 }
 
 /**

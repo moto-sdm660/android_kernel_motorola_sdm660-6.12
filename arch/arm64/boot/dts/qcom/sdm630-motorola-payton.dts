@@ -112,10 +112,9 @@
 		iommus = <&anoc2_smmu 0x19c0>,
 			 <&anoc2_smmu 0x19c1>,
 			 <&anoc2_smmu 0x19c2>;
-		/* msm-4.19: core_clk + AGGR2_NOC_SMMU_CLK, the NoC the IPA sits on */
-		clocks = <&rpmcc RPM_SMD_IPA_CLK>,
-			 <&rpmcc RPM_SMD_AGGR2_NOC_CLK>;
-		clock-names = "core_clk", "smmu_clk";
+		clocks = <&rpmcc RPM_SMD_IPA_CLK>;
+		clock-names = "core_clk";
+		interconnects = <&a2noc MASTER_IPA &bimc SLAVE_EBI>;
 		qcom,ee = <0>;
 		qcom,use-ipa-tethering-bridge;
 		qcom,modem-cfg-emb-pipe-flt;
