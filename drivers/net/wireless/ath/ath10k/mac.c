@@ -7494,6 +7494,7 @@ static int ath10k_sta_state(struct ieee80211_hw *hw,
 	struct ath10k_vif *arvif = (void *)vif->drv_priv;
 	struct ath10k_sta *arsta = (struct ath10k_sta *)sta->drv_priv;
 	struct ath10k_peer *peer;
+	bool bss_peer;
 	int ret = 0;
 	int i;
 
@@ -7640,10 +7641,35 @@ static int ath10k_sta_state(struct ieee80211_hw *hw,
 					    WMI_TDLS_PEER_STATE_TEARDOWN, ret);
 		}
 
+		/*
+		 * mac80211 removes the AP's station before it reports the
+		 * disassociation and releases the channel. The WCN3990
+		 * firmware wants the vdev stopped before its BSS peer goes
+		 * away, and down only after that.
+		 */
+		bss_peer = ar->hif.bus == ATH10K_BUS_SNOC && !sta->tdls &&
+			   arvif->vdev_type == WMI_VDEV_TYPE_STA &&
+			   arvif->is_up && arvif->is_started;
+		if (bss_peer) {
+			ret = ath10k_vdev_stop(arvif);
+			if (ret)
+				ath10k_warn(ar, "failed to stop vdev %i: %d\n",
+					    arvif->vdev_id, ret);
+			arvif->is_started = false;
+		}
+
 		ret = ath10k_peer_delete(ar, arvif->vdev_id, sta->addr);
 		if (ret)
 			ath10k_warn(ar, "failed to delete peer %pM for vdev %d: %i\n",
 				    sta->addr, arvif->vdev_id, ret);
+
+		if (bss_peer) {
+			ret = ath10k_wmi_vdev_down(ar, arvif->vdev_id);
+			if (ret)
+				ath10k_warn(ar, "failed to down vdev %i: %d\n",
+					    arvif->vdev_id, ret);
+			arvif->is_up = false;
+		}
 
 		ath10k_mac_dec_num_stations(arvif, sta);
 
@@ -9061,6 +9087,12 @@ ath10k_mac_op_unassign_vif_chanctx(struct ieee80211_hw *hw,
 	ath10k_dbg(ar, ATH10K_DBG_MAC,
 		   "mac chanctx unassign ptr %pK vdev_id %i\n",
 		   ctx, arvif->vdev_id);
+
+	/* On WCN3990 the vdev was stopped along with its BSS peer */
+	if (ar->hif.bus == ATH10K_BUS_SNOC && !arvif->is_started) {
+		mutex_unlock(&ar->conf_mutex);
+		return;
+	}
 
 	WARN_ON(!arvif->is_started);
 
