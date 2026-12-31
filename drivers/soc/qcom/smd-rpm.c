@@ -16,6 +16,20 @@
 
 #define RPM_REQUEST_TIMEOUT     (5 * HZ)
 
+/* Set from the moment a request is sent until the RPM acknowledges it */
+static bool qcom_rpm_ack_pending;
+
+/**
+ * qcom_smd_rpm_ack_pending() - is a request waiting for the RPM?
+ *
+ * The SoC must not be powered down under an unanswered request. Called from
+ * the idle path with interrupts disabled.
+ */
+bool qcom_smd_rpm_ack_pending(void)
+{
+	return READ_ONCE(qcom_rpm_ack_pending);
+}
+
 /**
  * struct qcom_smd_rpm - state of the rpm device driver
  * @rpm_channel:	reference to the smd channel
@@ -127,6 +141,7 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 	pkt->req.data_len = cpu_to_le32(count);
 	memcpy(pkt->payload, buf, count);
 
+	WRITE_ONCE(qcom_rpm_ack_pending, true);
 	ret = rpmsg_send(rpm->rpm_channel, pkt, size);
 	if (ret)
 		goto out;
@@ -138,6 +153,7 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 		ret = rpm->ack_status;
 
 out:
+	WRITE_ONCE(qcom_rpm_ack_pending, false);
 	kfree(pkt);
 	mutex_unlock(&rpm->lock);
 	return ret;
@@ -188,6 +204,7 @@ static int qcom_smd_rpm_callback(struct rpmsg_device *rpdev,
 	}
 
 	rpm->ack_status = status;
+	WRITE_ONCE(qcom_rpm_ack_pending, false);
 	complete(&rpm->ack);
 	return 0;
 }

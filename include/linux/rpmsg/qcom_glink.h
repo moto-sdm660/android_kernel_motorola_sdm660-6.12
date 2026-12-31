@@ -31,4 +31,10 @@ qcom_glink_smem_register(struct device *parent,
 static inline void qcom_glink_smem_unregister(struct qcom_glink_smem *glink) {}
 #endif
 
+#if IS_BUILTIN(CONFIG_RPMSG_QCOM_GLINK_RPM)
+void qcom_glink_rpm_mask_irq(bool mask);
+#else
+static inline void qcom_glink_rpm_mask_irq(bool mask) {}
+#endif
+
 #endif

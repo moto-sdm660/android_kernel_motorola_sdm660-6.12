@@ -65,4 +65,10 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 		       u32 resource_type, u32 resource_id,
 		       void *buf, size_t count);
 
+#if IS_BUILTIN(CONFIG_QCOM_SMD_RPM)
+bool qcom_smd_rpm_ack_pending(void);
+#else
+static inline bool qcom_smd_rpm_ack_pending(void) { return false; }
+#endif
+
 #endif

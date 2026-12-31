@@ -5,6 +5,7 @@
 
 #include <linux/idr.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
 #include <linux/io.h>
 #include <linux/list.h>
 #include <linux/mfd/syscon.h>
@@ -201,6 +202,31 @@ static void glink_rpm_tx_kick(struct qcom_glink_pipe *glink_pipe)
 	mbox_client_txdone(rpm->mbox_chan, 0);
 }
 
+static struct irq_data *glink_rpm_irqd;
+static bool glink_rpm_irq_masked;
+
+/**
+ * qcom_glink_rpm_mask_irq() - keep the RPM interrupt from ending a sleep
+ * @mask: true before the SoC powers down, false once it is back
+ *
+ * Mask at the interrupt controller, as disable_irq() is lazy. An interrupt
+ * that arrives meanwhile stays pending. Called with interrupts disabled by
+ * the last CPU down and the first one up.
+ */
+void qcom_glink_rpm_mask_irq(bool mask)
+{
+	struct irq_data *d = READ_ONCE(glink_rpm_irqd);
+
+	if (!d || glink_rpm_irq_masked == mask)
+		return;
+
+	if (mask)
+		d->chip->irq_mask(d);
+	else
+		d->chip->irq_unmask(d);
+	glink_rpm_irq_masked = mask;
+}
+
 static irqreturn_t qcom_glink_rpm_intr(int irq, void *data)
 {
 	struct glink_rpm *rpm = data;
@@ -357,6 +383,7 @@ static int glink_rpm_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, rpm);
 
 	enable_irq(rpm->irq);
+	WRITE_ONCE(glink_rpm_irqd, irq_get_irq_data(rpm->irq));
 
 	return 0;
 }

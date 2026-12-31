@@ -18,6 +18,8 @@
 #include <linux/pm_runtime.h>
 #include <linux/psci.h>
 #include <linux/slab.h>
+#include <linux/rpmsg/qcom_glink.h>
+#include <linux/soc/qcom/smd-rpm.h>
 #include <linux/string.h>
 
 #include "cpuidle-psci.h"
@@ -39,6 +41,16 @@ static bool psci_pd_allow_domain_state;
 static bool psci_pd_hold_domain_states;
 module_param_named(hold_domain_states, psci_pd_hold_domain_states, bool, 0644);
 
+/* Affinity level 2 in bits 25:24 of the state: the whole SoC goes down */
+#define PSCI_PD_IS_SYSTEM(state)	((((state) >> 24) & 3) == 2)
+
+static int psci_pd_power_on(struct generic_pm_domain *pd)
+{
+	/* The system domain comes first; for the clusters this does nothing */
+	qcom_glink_rpm_mask_irq(false);
+	return 0;
+}
+
 static int psci_pd_power_off(struct generic_pm_domain *pd)
 {
 	struct genpd_power_state *state = &pd->states[pd->state_idx];
@@ -52,6 +64,13 @@ static int psci_pd_power_off(struct generic_pm_domain *pd)
 
 	/* OSI mode is enabled, set the corresponding domain state. */
 	pd_state = state->data;
+	if (PSCI_PD_IS_SYSTEM(*pd_state)) {
+		/* An answer on its way could find the SoC half down */
+		if (qcom_smd_rpm_ack_pending())
+			return -EBUSY;
+		qcom_glink_rpm_mask_irq(true);
+	}
+
 	psci_set_domain_state(*pd_state);
 
 	return 0;
@@ -81,6 +100,7 @@ static int psci_pd_init(struct device_node *np, bool use_osi)
 	 */
 	if (use_osi) {
 		pd->power_off = psci_pd_power_off;
+		pd->power_on = psci_pd_power_on;
 		if (IS_ENABLED(CONFIG_PREEMPT_RT))
 			pd->flags |= GENPD_FLAG_RPM_ALWAYS_ON;
 	} else {
