@@ -1305,6 +1305,32 @@ out:
 	return err;
 }
 
+/**
+ * arch_timer_mem_get_next_event - next expiry of the memory-mapped timer
+ *
+ * The memory-mapped timer is the broadcast device that stands in for the
+ * per-CPU timers while the CPUs are powered down. A power controller that
+ * outlives the GIC needs the expiry to wake the SoC in time.
+ *
+ * Return: the compare value in counter ticks, U64_MAX if nothing is armed.
+ */
+u64 arch_timer_mem_get_next_event(void)
+{
+	void __iomem *base;
+	bool virt = arch_timer_mem_use_virtual;
+	u32 ctrl;
+
+	if (!arch_timer_mem)
+		return U64_MAX;
+
+	base = arch_timer_mem->base;
+	ctrl = readl_relaxed(base + (virt ? CNTV_CTL : CNTP_CTL));
+	if (!(ctrl & ARCH_TIMER_CTRL_ENABLE) || (ctrl & ARCH_TIMER_CTRL_IT_MASK))
+		return U64_MAX;
+
+	return readq_relaxed(base + (virt ? CNTV_CVAL_LO : CNTP_CVAL_LO));
+}
+
 static int __init arch_timer_mem_register(void __iomem *base, unsigned int irq)
 {
 	int ret;

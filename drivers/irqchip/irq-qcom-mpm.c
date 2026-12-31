@@ -4,6 +4,7 @@
  * Copyright (c) 2010-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <clocksource/arm_arch_timer.h>
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/init.h>
@@ -292,6 +293,22 @@ static irqreturn_t qcom_mpm_handler(int irq, void *dev_id)
 	return ret;
 }
 
+/*
+ * The GIC and the architected timers lose power with the SoC, so nothing but
+ * the MPM can wake it for the next timer event. The expiry goes in the first
+ * two words of the vMPM.
+ */
+static void qcom_mpm_write_timer(struct qcom_mpm_priv *priv)
+{
+	u64 expiry = arch_timer_mem_get_next_event();
+
+	writel_relaxed(lower_32_bits(expiry), priv->base);
+	writel_relaxed(upper_32_bits(expiry), priv->base + 4);
+
+	/* Ensure the write is completed before RPM reads the vMPM */
+	wmb();
+}
+
 static int mpm_pd_power_off(struct generic_pm_domain *genpd)
 {
 	struct qcom_mpm_priv *priv = container_of(genpd, struct qcom_mpm_priv,
@@ -300,6 +317,8 @@ static int mpm_pd_power_off(struct generic_pm_domain *genpd)
 
 	for (i = 0; i < priv->reg_stride; i++)
 		qcom_mpm_write(priv, MPM_REG_STATUS, i, 0);
+
+	qcom_mpm_write_timer(priv);
 
 	/* Notify RPM to write vMPM into HW */
 	ret = mbox_send_message(priv->mbox_chan, NULL);
