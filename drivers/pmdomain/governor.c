@@ -12,6 +12,8 @@
 #include <linux/cpuidle.h>
 #include <linux/cpumask.h>
 #include <linux/ktime.h>
+#include <linux/sched.h>
+#include <linux/smp.h>
 
 static int dev_update_qos_constraint(struct device *dev, void *data)
 {
@@ -390,6 +392,14 @@ static bool cpu_power_down_ok(struct dev_pm_domain *pd)
 	idle_duration_ns = ktime_to_ns(ktime_sub(domain_wakeup, now));
 	if (idle_duration_ns <= 0)
 		return false;
+
+	/* A CPU that is about to be woken, by a function call or a reschedule */
+	if (cpus_peek_for_pending_ipi(genpd->cpus))
+		return false;
+	for_each_cpu_and(cpu, genpd->cpus, cpu_online_mask) {
+		if (test_tsk_need_resched(idle_task(cpu)))
+			return false;
+	}
 
 	/* Store the next domain_wakeup to allow consumers to use it. */
 	genpd->gd->next_hrtimer = domain_wakeup;
